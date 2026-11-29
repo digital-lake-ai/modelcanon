@@ -1,8 +1,8 @@
 import { fetchResource } from "../http/fetcher.js";
 import {
   extractDatedChangelogEvents,
+  extractEditorialDeprecationDates,
   extractModelIds,
-  minIsoDate,
   type ProviderAdapter,
   type ProviderIngestionResult,
   type ProviderModelPatch,
@@ -12,6 +12,7 @@ import {
 import type { ModelStatus, UpdateEvent } from "../schema/models.js";
 import type { HttpCacheMetadata } from "../store/cache.js";
 
+export const CLAUDE_MODELS_URL = "https://platform.claude.com/docs/en/models/overview.md";
 export const CLAUDE_DEPRECATIONS_URL =
   "https://platform.claude.com/docs/en/about-claude/model-deprecations.md";
 export const CLAUDE_CHANGELOG_URL = "https://platform.claude.com/docs/en/release-notes/overview.md";
@@ -20,10 +21,15 @@ export const CLAUDE_LLMS_URL = "https://platform.claude.com/llms.txt";
 export function parseClaudeDeprecations(
   markdown: string,
   detectedAt: string,
+  changelogMarkdown: string = "",
 ): { models: ProviderModelPatch[]; events: UpdateEvent[] } {
   const byId = new Map<string, ProviderModelPatch>();
   const events: UpdateEvent[] = [];
   const tables = parseGfmTables(markdown);
+  const todayIso = detectedAt.slice(0, 10);
+  const editorialDates = changelogMarkdown
+    ? extractEditorialDeprecationDates(changelogMarkdown, todayIso)
+    : new Map<string, string>();
 
   // Table 1: Model status (API model name | Current state | Deprecated | Tentative retirement date)
   // Table 2+: History (Retirement date | Deprecated model | Recommended replacement)
@@ -49,7 +55,7 @@ export function parseClaudeDeprecations(
           deprecation_date: depDate,
           shutdown_date: retDate,
           replacement_id: null,
-          official_url: CLAUDE_DEPRECATIONS_URL,
+          official_url: status === "active" ? CLAUDE_MODELS_URL : CLAUDE_DEPRECATIONS_URL,
         });
       } else if ("Deprecated model" in row && "Recommended replacement" in row) {
         const depId = extractModelIds(row["Deprecated model"])[0];
@@ -71,11 +77,18 @@ export function parseClaudeDeprecations(
         });
 
         if (retDate) {
-          const todayIso = detectedAt.slice(0, 10);
+          const editorialDate = editorialDates.get(depId);
           const publishedAt =
             existing?.deprecation_date && existing.deprecation_date <= todayIso
               ? existing.deprecation_date
-              : minIsoDate(retDate, todayIso);
+              : editorialDate && editorialDate <= retDate
+                ? editorialDate
+                : retDate <= todayIso
+                  ? retDate
+                  : null;
+          if (!publishedAt) {
+            continue;
+          }
           events.push({
             id: `evt_claude_dep_${depId}_${retDate.replace(/-/g, "")}`,
             slug: `claude-${depId}-retirement-${retDate}`,
@@ -140,7 +153,7 @@ export function parseClaudeDeprecations(
 export const claudeAdapter: ProviderAdapter = {
   id: "claude",
   displayName: "Anthropic Claude",
-  primaryUrls: [CLAUDE_DEPRECATIONS_URL, CLAUDE_CHANGELOG_URL, CLAUDE_LLMS_URL],
+  primaryUrls: [CLAUDE_MODELS_URL, CLAUDE_DEPRECATIONS_URL, CLAUDE_CHANGELOG_URL, CLAUDE_LLMS_URL],
   async ingest(options): Promise<ProviderIngestionResult> {
     const now = options?.now ? options.now() : new Date();
     const detectedAt = now.toISOString();
@@ -161,26 +174,28 @@ export const claudeAdapter: ProviderAdapter = {
 
     const models: ProviderModelPatch[] = [];
     const events: UpdateEvent[] = [];
+    const depBody = depRes.status === "fulfilled" && depRes.value.body ? depRes.value.body : "";
+    const chgBody = chgRes.status === "fulfilled" && chgRes.value.body ? chgRes.value.body : "";
 
-    if (depRes.status === "fulfilled" && depRes.value.body) {
+    if (depRes.status === "fulfilled" && depBody) {
       sources[CLAUDE_DEPRECATIONS_URL] = {
         etag: depRes.value.etag,
         lastModified: depRes.value.lastModified,
         sha256: depRes.value.sha256,
       };
-      const parsed = parseClaudeDeprecations(depRes.value.body, detectedAt);
+      const parsed = parseClaudeDeprecations(depBody, detectedAt, chgBody);
       models.push(...parsed.models);
       events.push(...parsed.events);
     }
 
-    if (chgRes.status === "fulfilled" && chgRes.value.body) {
+    if (chgRes.status === "fulfilled" && chgBody) {
       sources[CLAUDE_CHANGELOG_URL] = {
         etag: chgRes.value.etag,
         lastModified: chgRes.value.lastModified,
         sha256: chgRes.value.sha256,
       };
       events.push(
-        ...extractDatedChangelogEvents(chgRes.value.body, {
+        ...extractDatedChangelogEvents(chgBody, {
           provider: "claude",
           sourceUrl: CLAUDE_CHANGELOG_URL,
           detectedAt,

@@ -173,6 +173,52 @@ export function splitTopLevelBulletItems(rawBlock: string): string[] {
   return items;
 }
 
+export function extractEditorialDeprecationDates(
+  changelogMarkdown: string,
+  todayIso: string,
+): Map<string, string> {
+  const byModel = new Map<string, string>();
+  let currentDate: string | null = null;
+  let buffer: string[] = [];
+
+  const scanSection = () => {
+    if (!currentDate || currentDate > todayIso || buffer.length === 0) return;
+    for (const item of splitTopLevelBulletItems(buffer.join("\n"))) {
+      const normalizedItem = item.replace(/\s+/g, " ").trim();
+      if (!DEPRECATION_SIGNAL_REGEX.test(normalizedItem)) continue;
+      for (const sentence of normalizedItem.split(/(?<=[.!?])\s+/)) {
+        if (!DEPRECATION_SIGNAL_REGEX.test(sentence)) continue;
+        for (const id of extractModelIds(stripReplacementClauses(sentence), {
+          limit: Number.POSITIVE_INFINITY,
+        })) {
+          const prev = byModel.get(id);
+          if (!prev || currentDate > prev) {
+            byModel.set(id, currentDate);
+          }
+        }
+      }
+    }
+  };
+
+  for (const line of changelogMarkdown.split(/\r?\n/)) {
+    const headingMatch = /^#{2,3}\s+(.+?)(?:\s+\{%\s*id=[^%]+%\})?\s*$/.exec(line.trim());
+    if (headingMatch) {
+      const maybeDate = parseFlexibleDate(headingMatch[1]);
+      if (maybeDate) {
+        scanSection();
+        currentDate = maybeDate;
+        buffer = [];
+        continue;
+      }
+    }
+    if (currentDate) {
+      buffer.push(line);
+    }
+  }
+  scanSection();
+  return byModel;
+}
+
 export function extractDatedChangelogEvents(
   markdown: string,
   opts: {
@@ -649,6 +695,13 @@ export async function ingestFullCatalog(options?: {
             (patch.status ?? "active") === "active" &&
             !patch.deprecation_date &&
             !patch.shutdown_date;
+          const isAggregatorOrigin =
+            existing.official_url.includes("BerriAI/litellm") ||
+            existing.official_url.includes("models.dev");
+          const mergedOfficialUrl =
+            isExplicitActive && !isAggregatorOrigin && /deprecat/i.test(patch.official_url)
+              ? existing.official_url
+              : patch.official_url;
           modelMap.set(key, {
             ...existing,
             aliases: [...mergedAliases],
@@ -664,7 +717,7 @@ export async function ingestFullCatalog(options?: {
               ? null
               : (patch.replacement_id ?? existing.replacement_id),
             api_constraints: [...mergedConstraints],
-            official_url: patch.official_url,
+            official_url: mergedOfficialUrl,
             source_origin: "live_verified",
             last_verified_at: generatedAt,
           });

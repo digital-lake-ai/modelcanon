@@ -35,18 +35,30 @@ describe("Provider registry and 5 official adapters", () => {
   });
 
   it("parses Gemini Markdoc deprecation tables", () => {
-    const parsed = parseGeminiDeprecations(
+    const parsedWithEditorial = parseGeminiDeprecations(
+      fixture("gemini-deprecations.sample.md"),
+      "2026-11-26T08:00:00Z",
+      new Date("2026-11-26T08:00:00Z"),
+      "## November 2, 2026\n\n* `gemini-2.5-pro` is deprecated; effective December 1, 2026 requests automatically route to `gemini-3.8-flash`.",
+    );
+    const pro25 = parsedWithEditorial.models.find((m) => m.canonical_id === "gemini-2.5-pro");
+    expect(pro25?.status).toBe("deprecated");
+    expect(pro25?.shutdown_date).toBe("2026-12-01");
+    expect(pro25?.replacement_id).toBe("gemini-3.8-flash");
+    const pro25Event = parsedWithEditorial.events.find((e) =>
+      e.models_affected.includes("gemini-2.5-pro"),
+    );
+    expect(pro25Event?.published_at).toBe("2026-11-02");
+    expect(pro25Event?.effective_date).toBe("2026-12-01");
+
+    // Without changelog announcement date, future shutdown updates model metadata without stamping todayIso
+    const parsedNoChangelog = parseGeminiDeprecations(
       fixture("gemini-deprecations.sample.md"),
       "2026-11-26T08:00:00Z",
       new Date("2026-11-26T08:00:00Z"),
     );
-    const pro25 = parsed.models.find((m) => m.canonical_id === "gemini-2.5-pro");
-    expect(pro25?.status).toBe("deprecated");
-    expect(pro25?.shutdown_date).toBe("2026-12-01");
-    expect(pro25?.replacement_id).toBe("gemini-3.8-flash");
-    const pro25Event = parsed.events.find((e) => e.models_affected.includes("gemini-2.5-pro"));
-    expect(pro25Event?.published_at).toBe("2026-11-26");
-    expect(pro25Event?.effective_date).toBe("2026-12-01");
+    expect(parsedNoChangelog.models[0]?.status).toBe("deprecated");
+    expect(parsedNoChangelog.events).toHaveLength(0);
 
     const distantGemini = parseGeminiDeprecations(
       "{% table %}\n* Model\n* Shutdown date\n* Recommended replacement\n---\n* `gemini-3.5-flash`\n* 2028-05-14\n* `gemini-4-neon`\n{% /table %}",
@@ -71,6 +83,7 @@ describe("Provider registry and 5 official adapters", () => {
     const opus55 = parsed.models.find((m) => m.canonical_id === "claude-opus-5-5");
     expect(opus55?.status).toBe("active");
     expect(opus55?.shutdown_date).toBeNull();
+    expect(opus55?.official_url).toBe("https://platform.claude.com/docs/en/models/overview.md");
   });
 
   it("parses OpenAI deprecation tables, DeepSeek updates HTML, and Kimi docs", () => {
