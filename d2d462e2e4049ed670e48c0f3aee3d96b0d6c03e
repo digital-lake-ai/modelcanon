@@ -1,0 +1,38 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.2",
+  "timestamp": "2026-11-29T03:13:49.955Z",
+  "issue": {
+    "id": 26,
+    "title": "fix(catalog): v0.2.1 Qwen truncation, DeepSeek Markdown specs, event hygiene, and normalization",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T1",
+    "title": "Strip multiple style blocks linearly and truncate Qwen release stream",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/http/fetcher.ts",
+        "src/store/cache.ts",
+        "src/registry/providers.ts",
+        "src/providers/qwen.ts",
+        "tests/ingest.test.ts",
+        "tests/providers.test.ts"
+      ],
+      "forbiddenFiles": [
+        "src/mcp/tools.ts",
+        "src/schema/models.ts"
+      ],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npx vitest run tests/ingest.test.ts tests/providers.test.ts",
+      "assignee": "gemini/4-hydrogen (antigravity)",
+      "isolation": "subagent"
+    },
+    "durationSec": 41
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
