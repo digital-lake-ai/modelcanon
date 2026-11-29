@@ -1,0 +1,35 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.2",
+  "timestamp": "2026-11-29T03:14:51.413Z",
+  "issue": {
+    "id": 26,
+    "title": "fix(catalog): v0.2.1 Qwen truncation, DeepSeek Markdown specs, event hygiene, and normalization",
+    "tier": "tier-3"
+  },
+  "subtask": {
+    "id": "T2",
+    "title": "Enforce strict exact vs normalized match_strategy and fold qwen-<digit>",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/domain/normalize.ts",
+        "tests/normalize.test.ts",
+        "tests/mcp-server.test.ts"
+      ],
+      "forbiddenFiles": [
+        "src/mcp/tools.ts",
+        "src/schema/models.ts"
+      ],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npx vitest run tests/normalize.test.ts tests/mcp-server.test.ts",
+      "assignee": "gemini/4-hydrogen (antigravity)",
+      "isolation": "subagent"
+    },
+    "durationSec": 36
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
