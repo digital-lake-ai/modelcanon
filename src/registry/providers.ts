@@ -604,7 +604,11 @@ export async function ingestFullCatalog(options?: {
     for (const patch of pRes.models) {
       const key = `${patch.provider}:${patch.canonical_id.toLowerCase()}`;
       const existing = modelMap.get(key);
+      const authority = patch.authority ?? "explicit";
       if (!existing) {
+        if (authority === "mention" && !patch.createIfMissing) {
+          continue;
+        }
         modelMap.set(key, {
           canonical_id: patch.canonical_id,
           aliases: patch.aliases ?? [],
@@ -631,7 +635,6 @@ export async function ingestFullCatalog(options?: {
           ...existing.api_constraints,
           ...(patch.api_constraints ?? []),
         ]);
-        const authority = patch.authority ?? "explicit";
 
         if (authority === "mention") {
           modelMap.set(key, {

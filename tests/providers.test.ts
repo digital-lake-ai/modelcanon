@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseLiteLlmChangelogRss } from "../src/enrichers/litellm.js";
 import { parseClaudeDeprecations } from "../src/providers/claude.js";
-import { parseDeepSeekUpdatesHtml } from "../src/providers/deepseek.js";
+import { parseDeepSeekDocs, parseDeepSeekUpdatesHtml } from "../src/providers/deepseek.js";
 import { parseGeminiDeprecations } from "../src/providers/gemini.js";
 import { parseKimiDocs } from "../src/providers/kimi.js";
 import { parseOpenAiDeprecations } from "../src/providers/openai.js";
@@ -88,6 +88,42 @@ describe("Provider registry and 5 official adapters", () => {
     );
     expect(deepseek.events[0]?.published_at).toBe("2026-11-13");
     expect(deepseek.models[0]?.canonical_id).toBe("deepseek-flash");
+
+    const dsDocs = parseDeepSeekDocs(
+      fixture("deepseek-pricing.sample.md"),
+      fixture("deepseek-updates.sample.md"),
+      "2026-11-26T08:00:00Z",
+    );
+    const dsFlash = dsDocs.models.find((m) => m.canonical_id === "deepseek-flash");
+    const dsPro = dsDocs.models.find((m) => m.canonical_id === "deepseek-v4-pro");
+    const dsV4Flash = dsDocs.models.find((m) => m.canonical_id === "deepseek-v4-flash");
+    const dsChatMd = dsDocs.models.find((m) => m.canonical_id === "deepseek-chat");
+    expect(dsFlash).toMatchObject({
+      authority: "explicit",
+      status: "active",
+      aliases: ["deepseek-v4.1-flash-1017"],
+    });
+    expect(dsPro).toMatchObject({
+      authority: "explicit",
+      status: "active",
+      aliases: ["deepseek-v4-pro-0813"],
+    });
+    expect(dsV4Flash).toMatchObject({
+      authority: "explicit",
+      status: "deprecated",
+      replacement_id: "deepseek-flash",
+      shutdown_date: null,
+    });
+    expect(dsChatMd).toMatchObject({
+      authority: "explicit",
+      status: "retired",
+      shutdown_date: "2026-07-24",
+    });
+    // Multi-### section splitting on 2026-10-17 drops model-less Search API note & emits V4.1-Flash event
+    expect(dsDocs.events.map((e) => e.title)).toEqual([
+      "DeepSeek-V4.1-Flash-1017 Update",
+      "Legacy Name Retirement",
+    ]);
 
     const sanitizedDeepseek = parseDeepSeekUpdatesHtml(
       "<article><p>Date: 2026-11-13</p><h2>Safe title</h2><script>alert(1)</script><p>The deepseek-v4-pro model replaces legacy models. The two legacy API model names, deepseek-chat and deepseek-reasoner, will be discontinued in three months (2026-07-24).</p></article>",
@@ -209,8 +245,29 @@ describe("Provider registry and 5 official adapters", () => {
       ) {
         return new Response(fixture("openai-deprecations.sample.md"), { status: 200 });
       }
+      if (
+        parsedUrl.hostname === "api-docs.deepseek.com" &&
+        parsedUrl.pathname.endsWith("/pricing.md")
+      ) {
+        return new Response(fixture("deepseek-pricing.sample.md"), { status: 200 });
+      }
+      if (
+        parsedUrl.hostname === "api-docs.deepseek.com" &&
+        parsedUrl.pathname.endsWith("/updates.md")
+      ) {
+        return new Response(fixture("deepseek-updates.sample.md"), { status: 200 });
+      }
       if (parsedUrl.hostname === "api-docs.deepseek.com" && parsedUrl.pathname === "/updates") {
         return new Response(fixture("deepseek-updates.sample.html"), { status: 200 });
+      }
+      if (
+        parsedUrl.hostname === "www.alibabacloud.com" &&
+        parsedUrl.pathname.endsWith("/newly-released-models.md")
+      ) {
+        return new Response(
+          '<Tabs><Tab title="Singapore">\n### 2026-11-16\n#### qwen4-max-preview\nPreview Qwen 4 release.\n</Tab></Tabs>',
+          { status: 200 },
+        );
       }
       if (parsedUrl.hostname === "platform.kimi.ai" && parsedUrl.pathname === "/docs/models.md") {
         return new Response(
@@ -234,6 +291,12 @@ describe("Provider registry and 5 official adapters", () => {
     const opus = result.snapshot.models.find((m) => m.canonical_id === "claude-opus-5-5");
     expect(opus?.context_window).toBe(1000000);
     expect(opus?.source_origin).toBe("live_verified");
+    expect(result.snapshot.models.some((m) => m.canonical_id === "deepseek-v4.1-flash-1017")).toBe(
+      false,
+    );
+    expect(
+      result.snapshot.models.find((m) => m.canonical_id === "qwen4-max-preview")?.source_origin,
+    ).toBe("live_verified");
 
     // Mention-authority patch must not overwrite existing catalog shutdown_date or official_url
     const kimiFallback = await ingestFullCatalog({
