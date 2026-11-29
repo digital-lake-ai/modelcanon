@@ -1,0 +1,46 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.2",
+  "timestamp": "2026-11-29T03:25:33.477Z",
+  "issue": {
+    "id": 26,
+    "title": "fix(catalog): v0.2.1 Qwen truncation, DeepSeek Markdown specs, event hygiene, and normalization",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T7",
+    "title": "Synchronize atomic 0.2.1 release across 12 surfaces and changelog",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "package.json",
+        "package-lock.json",
+        "server.json",
+        "pyproject.toml",
+        "python/modelcanon_mcp/__init__.py",
+        "src/cli.ts",
+        "src/mcp/server.ts",
+        "src/http/fetcher.ts",
+        "src/store/cache.ts",
+        "Dockerfile",
+        "llms.txt",
+        ".github/ISSUE_TEMPLATE/bug-report.yml",
+        "CHANGELOG.md",
+        "tests/packaging.test.ts"
+      ],
+      "forbiddenFiles": [
+        "src/mcp/tools.ts",
+        "src/schema/models.ts"
+      ],
+      "decisionBudget": "none",
+      "verificationCmd": "npm run version:check && npx biome check --error-on-warnings . && npm run build && npm run seed:check && npm test && npm run publish:preflight && npx lognexus audit main",
+      "assignee": "gemini/4-hydrogen (antigravity)",
+      "isolation": "subagent"
+    },
+    "durationSec": 50
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
