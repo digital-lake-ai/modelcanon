@@ -7,6 +7,8 @@ export interface FetchResourceOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Truncate responses larger than this byte cap on a clean line boundary instead of failing. */
+  truncateAtBytes?: number;
   allowHttpForTests?: boolean;
   fetchImpl?: typeof fetch;
 }
@@ -17,9 +19,12 @@ export interface FetchResourceResult {
   body: string | null;
   etag: string | null;
   lastModified: string | null;
+  /** SHA-256 hex digest of the returned body (or truncated prefix when `truncated` is true). */
   sha256: string | null;
   contentType: string | null;
   bytesRead: number;
+  /** True when the response body was truncated at `truncateAtBytes`. */
+  truncated?: boolean;
 }
 
 export class FetchLimitError extends Error {
@@ -66,6 +71,46 @@ function stripSensitiveHeaders(headers: Record<string, string>): Record<string, 
   return sanitized;
 }
 
+function applyPrefixTruncation(
+  buf: Buffer,
+  truncateAtBytes?: number,
+): { body: string; bytesRead: number; sha256: string; truncated: boolean } {
+  if (truncateAtBytes === undefined || truncateAtBytes <= 0 || buf.byteLength <= truncateAtBytes) {
+    return {
+      body: buf.toString("utf8"),
+      bytesRead: buf.byteLength,
+      sha256: createHash("sha256").update(buf).digest("hex"),
+      truncated: false,
+    };
+  }
+
+  let sub = buf.subarray(0, truncateAtBytes);
+  const lastNewlineIdx = sub.lastIndexOf(0x0a);
+  if (lastNewlineIdx > 0) {
+    sub = sub.subarray(0, lastNewlineIdx + 1);
+  } else {
+    // Rewind over any incomplete trailing UTF-8 sequence when no newline exists in the prefix
+    let end = sub.length;
+    while (end > 0 && (sub[end - 1] & 0xc0) === 0x80) {
+      end -= 1;
+    }
+    if (end > 0 && sub[end - 1] >= 0xc0) {
+      const lead = sub[end - 1];
+      const expectedLen = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+      if (sub.length - (end - 1) < expectedLen) {
+        sub = sub.subarray(0, end - 1);
+      }
+    }
+  }
+
+  return {
+    body: sub.toString("utf8"),
+    bytesRead: sub.byteLength,
+    sha256: createHash("sha256").update(sub).digest("hex"),
+    truncated: true,
+  };
+}
+
 export async function fetchResource(
   url: string,
   options: FetchResourceOptions = {},
@@ -73,6 +118,10 @@ export async function fetchResource(
   const fetchFn = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 10_000;
   const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
+  const truncateAtBytes =
+    typeof options.truncateAtBytes === "number" && options.truncateAtBytes > 0
+      ? options.truncateAtBytes
+      : undefined;
   const allowHttpForTests = options.allowHttpForTests ?? false;
 
   let currentUrl = assertAllowedUrl(url, allowHttpForTests);
@@ -151,7 +200,7 @@ export async function fetchResource(
     }
 
     const contentLengthHeader = response.headers.get("content-length");
-    if (contentLengthHeader) {
+    if (contentLengthHeader && truncateAtBytes === undefined) {
       const declaredBytes = Number.parseInt(contentLengthHeader, 10);
       if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
         await response.body?.cancel();
@@ -162,18 +211,20 @@ export async function fetchResource(
     if (!response.body) {
       const text = await response.text();
       const buf = Buffer.from(text, "utf8");
-      if (buf.byteLength > maxBytes) {
+      if (truncateAtBytes === undefined && buf.byteLength > maxBytes) {
         throw new FetchLimitError(currentUrl.toString(), maxBytes);
       }
+      const processed = applyPrefixTruncation(buf, truncateAtBytes);
       return {
         status: response.status,
         notModified: false,
-        body: text,
+        body: processed.body,
         etag,
         lastModified,
-        sha256: createHash("sha256").update(buf).digest("hex"),
+        sha256: processed.sha256,
         contentType,
-        bytesRead: buf.byteLength,
+        bytesRead: processed.bytesRead,
+        ...(processed.truncated ? { truncated: true } : {}),
       };
     }
 
@@ -186,25 +237,30 @@ export async function fetchResource(
       if (done) break;
       if (value) {
         totalBytes += value.byteLength;
-        if (totalBytes > maxBytes) {
+        chunks.push(value);
+        if (truncateAtBytes !== undefined && totalBytes >= truncateAtBytes) {
+          await reader.cancel();
+          break;
+        }
+        if (truncateAtBytes === undefined && totalBytes > maxBytes) {
           await reader.cancel();
           throw new FetchLimitError(currentUrl.toString(), maxBytes);
         }
-        chunks.push(value);
       }
     }
 
     const combined = Buffer.concat(chunks);
-    const sha256 = createHash("sha256").update(combined).digest("hex");
+    const processed = applyPrefixTruncation(combined, truncateAtBytes);
     return {
       status: response.status,
       notModified: false,
-      body: combined.toString("utf8"),
+      body: processed.body,
       etag,
       lastModified,
-      sha256,
+      sha256: processed.sha256,
       contentType,
-      bytesRead: combined.byteLength,
+      bytesRead: processed.bytesRead,
+      ...(processed.truncated ? { truncated: true } : {}),
     };
   } finally {
     clearTimeout(timer);

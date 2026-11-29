@@ -25,6 +25,7 @@ export interface ProviderModelPatch {
   canonical_id: string;
   provider: ProviderId;
   authority?: "explicit" | "mention";
+  createIfMissing?: boolean;
   aliases?: string[];
   display_name?: string;
   status?: ModelStatus;
@@ -264,6 +265,39 @@ const BLOCK_TAGS = new Set([
   "tr",
 ]);
 
+export function stripStyleAndScriptBlocks(
+  raw: string,
+  tags: readonly ("style" | "script")[] = ["style"],
+): string {
+  let current = raw;
+  for (const tag of tags) {
+    const openRe = new RegExp(`<${tag}(?:\\s[^>]*)?>`, "gi");
+    const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
+    const out: string[] = [];
+    let pos = 0;
+
+    while (pos < current.length) {
+      openRe.lastIndex = pos;
+      const openMatch = openRe.exec(current);
+      if (!openMatch) {
+        out.push(current.slice(pos));
+        break;
+      }
+      out.push(current.slice(pos, openMatch.index));
+      closeRe.lastIndex = openRe.lastIndex;
+      const closeMatch = closeRe.exec(current);
+      if (!closeMatch) {
+        // Discard unclosed trailing tag block cleanly without scanning backward
+        break;
+      }
+      pos = closeRe.lastIndex;
+    }
+
+    current = out.join("");
+  }
+  return current;
+}
+
 export function stripHtmlToText(html: string, preserveBlockNewlines = false): string {
   const chunks: string[] = [];
   let pos = 0;
@@ -287,13 +321,13 @@ export function stripHtmlToText(html: string, preserveBlockNewlines = false): st
     const tagLower = rawTag.replace(/^\//, "").split(/[\s/]/, 1)[0]?.toLowerCase() ?? "";
 
     if (!rawTag.startsWith("/") && (tagLower === "script" || tagLower === "style")) {
-      const lowerRest = html.toLowerCase();
-      const closeIdx = lowerRest.indexOf(`</${tagLower}`, gt + 1);
-      if (closeIdx === -1) {
+      const closeRe = tagLower === "script" ? /<\/script\s*>/gi : /<\/style\s*>/gi;
+      closeRe.lastIndex = gt + 1;
+      const closeMatch = closeRe.exec(html);
+      if (!closeMatch) {
         break;
       }
-      const closeEnd = html.indexOf(">", closeIdx);
-      pos = closeEnd === -1 ? html.length : closeEnd + 1;
+      pos = closeRe.lastIndex;
       chunks.push(" ");
       continue;
     }

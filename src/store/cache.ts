@@ -31,6 +31,7 @@ export interface CacheStoreOptions {
 
 const DEFAULT_TTL_SECONDS = 10_800; // 3 hours
 const DEFAULT_FAILURE_COOLDOWN_MS = 300_000; // 5 minutes
+export const DEFAULT_REVALIDATE_BUDGET_MS = 3_000;
 
 export class CatalogCacheStore {
   private memoryEnvelope: PersistedCacheEnvelope | null = null;
@@ -199,7 +200,7 @@ export class CatalogCacheStore {
       }
     }
 
-    const budgetMs = options.revalidateBudgetMs ?? 1_500;
+    const budgetMs = options.revalidateBudgetMs ?? DEFAULT_REVALIDATE_BUDGET_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const refreshed = await Promise.race([

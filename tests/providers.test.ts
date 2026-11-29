@@ -352,12 +352,15 @@ describe("Provider registry and 5 official adapters", () => {
 
     const qwenParsed = parseQwenDocs(
       [
-        "# Recommended models",
+        "# Recommended models İ",
         "<style>.rkb-ask-ai { color: red; }</style>",
-        '<CardGroup cols={3}><Card title="qwen4-max">Flagship</Card><Card title="happyoyster-1.0-acting">Roleplay</Card><Card title="qwen3-rerank">Rerank</Card></CardGroup>',
+        '<CardGroup cols={3}><Card title="qwen4-max">Flagship</Card><Card title="happyoyster-1.0-acting">Roleplay</Card></CardGroup>',
+        "<style>.rkb-inline-banner { color: blue; }</style>",
+        '<CardGroup cols={3}><Card title="qwen3.8-flash">Fast</Card><Card title="qwen3-rerank">Rerank</Card></CardGroup>',
       ].join("\n"),
       [
         '<Tabs><Tab title="Singapore">',
+        "<style>.intl-note { display: none; }</style>",
         "### 2026-11-25",
         "#### decision-model",
         "Business classifier.",
@@ -367,6 +370,10 @@ describe("Provider registry and 5 official adapters", () => {
         "### 2026-11-16",
         "#### qwen4-max",
         "Flagship Qwen 4 reasoning and coding release.",
+        '</Tab><Tab title="US (Virginia)">',
+        "### 2026-11-19",
+        "#### qwen3.8-us-only",
+        "US region only.",
         '</Tab><Tab title="China (Beijing)">',
         "### 2026-11-18",
         "#### qwen3.8-china-only",
@@ -375,12 +382,13 @@ describe("Provider registry and 5 official adapters", () => {
       ].join("\n"),
       [
         "# API compatibility upgrades",
+        "<style>.compat-box { padding: 4px; }</style>",
         "## November 2, 2026",
         "<table><tbody><tr><td>Align `max_tokens`</td><td>DashScope API</td><td>Starting with `qwen4-max-preview` / `qwen4-max`, `max_tokens` caps reasoning plus final answer combined.</td></tr></tbody></table>",
       ].join("\n"),
       "2026-11-27T08:00:00Z",
     );
-    expect(qwenParsed.models.map((m) => m.canonical_id)).toEqual(["qwen4-max"]);
+    expect(qwenParsed.models.map((m) => m.canonical_id)).toEqual(["qwen4-max", "qwen3.8-flash"]);
     expect(qwenParsed.events).toHaveLength(2);
     expect(qwenParsed.events[0]).toMatchObject({
       provider: "qwen",
