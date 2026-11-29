@@ -167,6 +167,10 @@ export function parseLiteLlmChangelogRss(
     if (!provider || !matchesProviderText(combined, provider)) continue;
 
     const targetText = body || head;
+    if (/\b(?:deprecation\s+date\s+removed|removed\s+deprecation\s+date)\b/i.test(targetText)) {
+      continue;
+    }
+
     let category: UpdateEvent["category"];
     let severity: UpdateEvent["severity"];
     let effectiveDate: string | undefined;
@@ -185,14 +189,21 @@ export function parseLiteLlmChangelogRss(
       continue;
     }
 
+    const rawDate = toIsoDate(pubDateRaw);
+    const publishedAt = rawDate && rawDate <= todayIso ? rawDate : todayIso;
+    if (effectiveDate) {
+      const pubMs = Date.parse(`${publishedAt}T00:00:00Z`);
+      const effMs = Date.parse(`${effectiveDate}T00:00:00Z`);
+      if (Number.isFinite(pubMs) && Number.isFinite(effMs) && pubMs - effMs > 30 * 86_400_000) {
+        continue;
+      }
+    }
+
     const providerIdFilter = RSS_PROVIDER_ID_FILTERS[provider];
     const modelTokens = extractModelTokens(`${title} ${description}`).filter(
       (id) => !providerIdFilter || providerIdFilter.test(id),
     );
     if (modelTokens.length === 0) continue;
-
-    const rawDate = toIsoDate(pubDateRaw);
-    const publishedAt = rawDate && rawDate <= todayIso ? rawDate : todayIso;
     const slugBase = title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
