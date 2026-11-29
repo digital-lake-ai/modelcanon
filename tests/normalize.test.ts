@@ -117,11 +117,19 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
       resolveModelMatchWithStrategy("openai/shared-model-1", duplicateCatalog, NOW),
     ).toMatchObject({
       model: { provider: "openai", canonical_id: "shared-model-1" },
-      strategy: "exact",
+      strategy: "normalized",
     });
   });
 
-  it("normalizes xai, zai, and qwen vendor prefixes and family segments", () => {
+  it("normalizes xai, zai, and qwen vendor prefixes, family segments, and qwen hyphen-digits", () => {
+    expect(resolveModelMatchWithStrategy("grok-4.7", CATALOG, NOW)).toMatchObject({
+      model: { canonical_id: "grok-4.7", provider: "xai" },
+      strategy: "exact",
+    });
+    expect(resolveModelMatchWithStrategy("xai/grok-4.7", CATALOG, NOW)).toMatchObject({
+      model: { canonical_id: "grok-4.7", provider: "xai" },
+      strategy: "normalized",
+    });
     expect(
       resolveModelMatchWithStrategy("x-ai/grok-4.7-high (antigravity)", CATALOG, NOW),
     ).toMatchObject({
@@ -134,7 +142,7 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
     });
     expect(resolveModelMatchWithStrategy("zai/glm-5.3", CATALOG, NOW)).toMatchObject({
       model: { canonical_id: "glm-5.3", provider: "zai" },
-      strategy: "exact",
+      strategy: "normalized",
     });
     expect(resolveModelMatchWithStrategy("glm/5.3", CATALOG, NOW)).toMatchObject({
       model: { canonical_id: "glm-5.3", provider: "zai" },
@@ -142,6 +150,22 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
     });
     expect(resolveModelMatchWithStrategy("dashscope/qwen4-max", CATALOG, NOW)).toMatchObject({
       model: { canonical_id: "qwen4-max", provider: "qwen" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("qwen-4-max", CATALOG, NOW)).toMatchObject({
+      model: { canonical_id: "qwen4-max", provider: "qwen" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("qwen/qwen-4-max", CATALOG, NOW)).toMatchObject({
+      model: { canonical_id: "qwen4-max", provider: "qwen" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("qwen/4-max", CATALOG, NOW)).toMatchObject({
+      model: { canonical_id: "qwen4-max", provider: "qwen" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("qwen-max", CATALOG, NOW)).toMatchObject({
+      model: { canonical_id: "qwen-max", provider: "qwen" },
       strategy: "exact",
     });
     expect(resolveModelMatchWithStrategy("qwen/max", CATALOG, NOW)).toMatchObject({

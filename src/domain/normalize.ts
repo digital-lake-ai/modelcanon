@@ -124,41 +124,62 @@ function selectUniqueProviderMatch(matches: readonly ModelRecord[]): ModelRecord
 function findDirectOrAliasMatch(
   rawTrimmedLower: string,
   models: readonly ModelRecord[],
+  allowExact = true,
 ): { model: ModelRecord; strategy: "exact" | "normalized" } | null {
   const hintedProvider = inferVendorPrefixProvider(rawTrimmedLower);
-  const pool = hintedProvider
+  const searchPool = hintedProvider
     ? models.filter((m) => (m.provider as string) === hintedProvider)
     : models;
-  const searchPool = hintedProvider ? pool : models;
 
   const withoutPrefix = stripVendorPrefix(rawTrimmedLower);
+  const hasPrefix = withoutPrefix !== rawTrimmedLower;
   const withoutDate = stripDateSuffix(withoutPrefix);
 
-  // 1. Exact canonical_id match (raw or prefix-stripped)
-  const exactCanonicalMatches = searchPool.filter((candidate) => {
-    const canon = candidate.canonical_id.toLowerCase();
-    return canon === rawTrimmedLower || canon === withoutPrefix;
-  });
-  const uniqueCanonical = selectUniqueProviderMatch(exactCanonicalMatches);
-  if (uniqueCanonical) {
-    return { model: uniqueCanonical, strategy: "exact" };
-  }
-  if (exactCanonicalMatches.length > 1) return null;
-
-  // 2. Exact alias match
-  const exactAliasMatches = searchPool.filter((candidate) =>
-    candidate.aliases.some((alias) => {
-      const lowerAlias = alias.toLowerCase();
-      return lowerAlias === rawTrimmedLower || lowerAlias === withoutPrefix;
-    }),
+  // 1. Literal canonical_id match
+  const literalCanonicalMatches = searchPool.filter(
+    (candidate) => candidate.canonical_id.toLowerCase() === rawTrimmedLower,
   );
-  const uniqueAlias = selectUniqueProviderMatch(exactAliasMatches);
-  if (uniqueAlias) {
-    return { model: uniqueAlias, strategy: "exact" };
+  const uniqueLiteralCanonical = selectUniqueProviderMatch(literalCanonicalMatches);
+  if (uniqueLiteralCanonical) {
+    return { model: uniqueLiteralCanonical, strategy: allowExact ? "exact" : "normalized" };
   }
-  if (exactAliasMatches.length > 1) return null;
+  if (literalCanonicalMatches.length > 1) return null;
 
-  // 3. Date-suffix-normalized match (dated <-> undated alias)
+  // 2. Literal alias match (evaluated before prefix stripping so literal prefixed aliases stay exact)
+  const literalAliasMatches = searchPool.filter((candidate) =>
+    candidate.aliases.some((alias) => alias.toLowerCase() === rawTrimmedLower),
+  );
+  const uniqueLiteralAlias = selectUniqueProviderMatch(literalAliasMatches);
+  if (uniqueLiteralAlias) {
+    return { model: uniqueLiteralAlias, strategy: allowExact ? "exact" : "normalized" };
+  }
+  if (literalAliasMatches.length > 1) return null;
+
+  // 3-4. Vendor-prefix-stripped canonical_id and alias match (always normalized)
+  if (hasPrefix) {
+    const strippedCanonicalMatches = searchPool.filter(
+      (candidate) => candidate.canonical_id.toLowerCase() === withoutPrefix,
+    );
+    const uniqueStrippedCanonical = selectUniqueProviderMatch(strippedCanonicalMatches);
+    if (uniqueStrippedCanonical) {
+      return { model: uniqueStrippedCanonical, strategy: "normalized" };
+    }
+    if (strippedCanonicalMatches.length > 1) return null;
+
+    const strippedAliasMatches = searchPool.filter((candidate) =>
+      candidate.aliases.some((alias) => {
+        const lowerAlias = alias.toLowerCase();
+        return lowerAlias === withoutPrefix || stripVendorPrefix(lowerAlias) === withoutPrefix;
+      }),
+    );
+    const uniqueStrippedAlias = selectUniqueProviderMatch(strippedAliasMatches);
+    if (uniqueStrippedAlias) {
+      return { model: uniqueStrippedAlias, strategy: "normalized" };
+    }
+    if (strippedAliasMatches.length > 1) return null;
+  }
+
+  // 5. Date-suffix-normalized match (dated <-> undated alias)
   const dateNormalizedMatches = searchPool.filter((candidate) => {
     const canonBase = stripDateSuffix(stripVendorPrefix(candidate.canonical_id));
     if (canonBase === withoutDate) {
@@ -174,6 +195,10 @@ function findDirectOrAliasMatch(
   }
 
   return null;
+}
+
+function foldQwenGenerationHyphen(id: string): string {
+  return id.replace(/^qwen-(\d)/, "qwen$1");
 }
 
 function stripTrailingClientTag(input: string): string {
@@ -302,7 +327,7 @@ export function resolveModelMatchWithStrategy(
   // 4. Exact agnostic harness normalization fallback (tag, provider/segment, effort suffix)
   const normalized = normalizeHarnessNotation(trimmed);
   if (normalized && normalized !== trimmed) {
-    const fromNormalized = findDirectOrAliasMatch(normalized, models);
+    const fromNormalized = findDirectOrAliasMatch(normalized, models, false);
     if (fromNormalized) {
       return { model: fromNormalized.model, strategy: "normalized" };
     }
@@ -310,9 +335,24 @@ export function resolveModelMatchWithStrategy(
 
   const strippedEffort = normalized.replace(/-(?:minimal|low|medium|high|xhigh|max)$/, "");
   if (strippedEffort && strippedEffort !== normalized) {
-    const fromEffort = findDirectOrAliasMatch(strippedEffort, models);
+    const fromEffort = findDirectOrAliasMatch(strippedEffort, models, false);
     if (fromEffort) {
       return { model: fromEffort.model, strategy: "normalized" };
+    }
+  }
+
+  // Fold hyphenated numeric Qwen IDs (e.g., qwen-4-max / qwen/4-max / qwen-4-max-high -> qwen4-max)
+  const hintedProvider = inferVendorPrefixProvider(trimmed);
+  const scopedModels = hintedProvider
+    ? models.filter((m) => (m.provider as string) === hintedProvider)
+    : models;
+  for (const baseCandidate of [normalized, strippedEffort]) {
+    const qwenFolded = foldQwenGenerationHyphen(baseCandidate);
+    if (qwenFolded && qwenFolded !== baseCandidate) {
+      const fromQwenFold = findDirectOrAliasMatch(qwenFolded, scopedModels, false);
+      if (fromQwenFold) {
+        return { model: fromQwenFold.model, strategy: "normalized" };
+      }
     }
   }
 
