@@ -183,13 +183,21 @@ describe("ModelCanon MCP Server over official SDK InMemoryTransport", () => {
       expect(sonnetStruct.replacement_id).toBe("claude-sonnet-5-5");
       expect(sonnetStruct.days_until_shutdown).toBe(4);
 
-      const literalAliasAudit = await client.callTool({
+      const prefixedAliasAudit = await client.callTool({
         name: "audit_model_id",
         arguments: { model_id: "anthropic/claude-opus-5-5" },
       });
-      expect((literalAliasAudit.structuredContent as Record<string, unknown>).match_strategy).toBe(
-        "exact",
+      expect((prefixedAliasAudit.structuredContent as Record<string, unknown>).match_strategy).toBe(
+        "normalized",
       );
+
+      const unprefixedAliasAudit = await client.callTool({
+        name: "audit_model_id",
+        arguments: { model_id: "claude-sonnet-4-5" },
+      });
+      expect(
+        (unprefixedAliasAudit.structuredContent as Record<string, unknown>).match_strategy,
+      ).toBe("exact");
 
       const unknownAudit = await client.callTool({
         name: "audit_model_id",

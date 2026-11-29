@@ -122,6 +122,37 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
   });
 
   it("normalizes xai, zai, and qwen vendor prefixes, family segments, and qwen hyphen-digits", () => {
+    expect(resolveModelMatchWithStrategy("claude-sonnet-4-5", CATALOG, NOW)).toMatchObject({
+      model: { canonical_id: "claude-sonnet-4-5-20250929", provider: "claude" },
+      strategy: "exact",
+    });
+    const prefixedAndSharedCatalog: ModelRecord[] = [
+      makeModel("grok-4.7", "xai", { aliases: ["xai/grok-4.7"] }),
+      makeModel("deepseek-v4-flash", "deepseek", {
+        status: "deprecated",
+        aliases: ["deepseek/deepseek-v4.1-flash-1017"],
+      }),
+      makeModel("deepseek-flash", "deepseek", {
+        status: "active",
+        aliases: ["deepseek/deepseek-v4.1-flash-1017"],
+      }),
+    ];
+    expect(
+      resolveModelMatchWithStrategy("xai/grok-4.7", prefixedAndSharedCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "grok-4.7", provider: "xai" },
+      strategy: "normalized",
+    });
+    expect(
+      resolveModelMatchWithStrategy(
+        "deepseek/deepseek-v4.1-flash-1017",
+        prefixedAndSharedCatalog,
+        NOW,
+      ),
+    ).toMatchObject({
+      model: { canonical_id: "deepseek-flash", provider: "deepseek", status: "active" },
+      strategy: "normalized",
+    });
     expect(resolveModelMatchWithStrategy("grok-4.7", CATALOG, NOW)).toMatchObject({
       model: { canonical_id: "grok-4.7", provider: "xai" },
       strategy: "exact",

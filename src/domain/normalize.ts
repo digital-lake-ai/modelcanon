@@ -118,7 +118,8 @@ function inferVendorPrefixProvider(rawTrimmedLower: string): string | null {
 function selectUniqueProviderMatch(matches: readonly ModelRecord[]): ModelRecord | null {
   if (matches.length === 0) return null;
   const distinctProviders = new Set(matches.map((m) => m.provider));
-  return distinctProviders.size === 1 ? matches[0] : null;
+  if (distinctProviders.size !== 1) return null;
+  return matches.find((m) => m.status === "active") ?? matches[0];
 }
 
 function findDirectOrAliasMatch(
@@ -135,23 +136,29 @@ function findDirectOrAliasMatch(
   const hasPrefix = withoutPrefix !== rawTrimmedLower;
   const withoutDate = stripDateSuffix(withoutPrefix);
 
-  // 1. Literal canonical_id match
+  // 1. Literal canonical_id match (unprefixed only for "exact")
   const literalCanonicalMatches = searchPool.filter(
     (candidate) => candidate.canonical_id.toLowerCase() === rawTrimmedLower,
   );
   const uniqueLiteralCanonical = selectUniqueProviderMatch(literalCanonicalMatches);
   if (uniqueLiteralCanonical) {
-    return { model: uniqueLiteralCanonical, strategy: allowExact ? "exact" : "normalized" };
+    return {
+      model: uniqueLiteralCanonical,
+      strategy: !hasPrefix && allowExact ? "exact" : "normalized",
+    };
   }
   if (literalCanonicalMatches.length > 1) return null;
 
-  // 2. Literal alias match (evaluated before prefix stripping so literal prefixed aliases stay exact)
+  // 2. Literal alias match (evaluated before prefix stripping; vendor-prefixed inputs remain "normalized")
   const literalAliasMatches = searchPool.filter((candidate) =>
     candidate.aliases.some((alias) => alias.toLowerCase() === rawTrimmedLower),
   );
   const uniqueLiteralAlias = selectUniqueProviderMatch(literalAliasMatches);
   if (uniqueLiteralAlias) {
-    return { model: uniqueLiteralAlias, strategy: allowExact ? "exact" : "normalized" };
+    return {
+      model: uniqueLiteralAlias,
+      strategy: !hasPrefix && allowExact ? "exact" : "normalized",
+    };
   }
   if (literalAliasMatches.length > 1) return null;
 

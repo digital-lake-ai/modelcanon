@@ -149,7 +149,7 @@ describe("Generational and base-model listing ranker", () => {
     const deepseekTop = listActiveModels(seed, { provider: "deepseek", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
     );
-    expect(deepseekTop[0]).toBe("deepseek-v4.1-flash");
+    expect(deepseekTop.slice(0, 2)).toEqual(["deepseek-v4-pro", "deepseek-flash"]);
 
     const kimiTop = listActiveModels(seed, { provider: "kimi", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
