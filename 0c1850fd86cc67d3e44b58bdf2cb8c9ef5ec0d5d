@@ -1,0 +1,36 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.2",
+  "timestamp": "2026-11-29T03:15:48.414Z",
+  "issue": {
+    "id": 26,
+    "title": "fix(catalog): v0.2.1 Qwen truncation, DeepSeek Markdown specs, event hygiene, and normalization",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T3",
+    "title": "Refine event classification, filter model-less noise, and drop RSS backfills",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/registry/providers.ts",
+        "src/enrichers/litellm.ts",
+        "tests/providers.test.ts",
+        "tests/ingest.test.ts"
+      ],
+      "forbiddenFiles": [
+        "src/mcp/tools.ts",
+        "src/schema/models.ts"
+      ],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npx vitest run tests/providers.test.ts tests/ingest.test.ts",
+      "assignee": "gemini/4-hydrogen (antigravity)",
+      "isolation": "subagent"
+    },
+    "durationSec": 26
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
