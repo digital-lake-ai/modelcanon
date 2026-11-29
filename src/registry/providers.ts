@@ -25,6 +25,7 @@ export interface ProviderModelPatch {
   canonical_id: string;
   provider: ProviderId;
   authority?: "explicit" | "mention";
+  createIfMissing?: boolean;
   aliases?: string[];
   display_name?: string;
   status?: ModelStatus;
@@ -138,6 +139,86 @@ export function parseMarkdocTables(markdown: string): ParsedTable[] {
   return tables;
 }
 
+export const DEPRECATION_SIGNAL_REGEX =
+  /\b(?:deprecat|retir|sunset|discontinu)\w*|\bshut\s?down\b|\bautomatically route\b/i;
+
+export function stripReplacementClauses(text: string): string {
+  return text.replace(
+    /\b(?:use|migrate\s+to|replaced\s+by|switch\s+to|update\s+your\s+model(?:\s+string)?\s+to|automatically\s+route(?:s|d|\s+api\s+requests)?\s+to|rout(?:e|ing|ed)\s+(?:api\s+requests\s+)?to)\b[^.!;\n]{0,240}/gi,
+    " ",
+  );
+}
+
+export function splitTopLevelBulletItems(rawBlock: string): string[] {
+  const lines = rawBlock.split(/\r?\n/);
+  if (!lines.some((line) => /^[-*]\s+/.test(line))) {
+    return [rawBlock];
+  }
+
+  const items: string[] = [];
+  let current: string[] = [];
+  for (const line of lines) {
+    if (/^[-*]\s+/.test(line)) {
+      if (current.some((l) => l.trim().length > 0)) {
+        items.push(current.join("\n"));
+      }
+      current = [line];
+    } else {
+      current.push(line);
+    }
+  }
+  if (current.some((l) => l.trim().length > 0)) {
+    items.push(current.join("\n"));
+  }
+  return items;
+}
+
+export function extractEditorialDeprecationDates(
+  changelogMarkdown: string,
+  todayIso: string,
+): Map<string, string> {
+  const byModel = new Map<string, string>();
+  let currentDate: string | null = null;
+  let buffer: string[] = [];
+
+  const scanSection = () => {
+    if (!currentDate || currentDate > todayIso || buffer.length === 0) return;
+    for (const item of splitTopLevelBulletItems(buffer.join("\n"))) {
+      const normalizedItem = item.replace(/\s+/g, " ").trim();
+      if (!DEPRECATION_SIGNAL_REGEX.test(normalizedItem)) continue;
+      for (const sentence of normalizedItem.split(/(?<=[.!?])\s+/)) {
+        if (!DEPRECATION_SIGNAL_REGEX.test(sentence)) continue;
+        for (const id of extractModelIds(stripReplacementClauses(sentence), {
+          limit: Number.POSITIVE_INFINITY,
+        })) {
+          const prev = byModel.get(id);
+          if (!prev || currentDate > prev) {
+            byModel.set(id, currentDate);
+          }
+        }
+      }
+    }
+  };
+
+  for (const line of changelogMarkdown.split(/\r?\n/)) {
+    const headingMatch = /^#{2,3}\s+(.+?)(?:\s+\{%\s*id=[^%]+%\})?\s*$/.exec(line.trim());
+    if (headingMatch) {
+      const maybeDate = parseFlexibleDate(headingMatch[1]);
+      if (maybeDate) {
+        scanSection();
+        currentDate = maybeDate;
+        buffer = [];
+        continue;
+      }
+    }
+    if (currentDate) {
+      buffer.push(line);
+    }
+  }
+  scanSection();
+  return byModel;
+}
+
 export function extractDatedChangelogEvents(
   markdown: string,
   opts: {
@@ -156,17 +237,58 @@ export function extractDatedChangelogEvents(
   let currentDate: string | null = null;
   let buffer: string[] = [];
 
-  const flushSection = () => {
-    if (!currentDate || buffer.length === 0 || events.length >= limit) return;
-    const rawSection = buffer.join(" ").replace(/\s+/g, " ").trim();
-    const cleaned = stripMarkdownNoise(rawSection);
+  const emitItem = (rawItem: string) => {
+    if (!currentDate || events.length >= limit) return;
+    const rawNormalized = rawItem.replace(/\s+/g, " ").trim();
+    const cleaned = stripMarkdownNoise(rawNormalized);
     if (cleaned.length < 20) return;
 
-    const classified = classifyUpdateText(cleaned);
+    const title = firstSentence(cleaned, 90);
+    const classified = classifyUpdateText(cleaned, title);
     const category = opts.forceCategory ?? classified.category;
     const severity = opts.forceCategory === "breaking_change" ? "warning" : classified.severity;
     const confidence = opts.forceCategory ? "high" : classified.confidence;
-    const models = extractModelIds(rawSection, { allowedPrefixes: opts.allowedPrefixes });
+
+    let models = extractModelIds(rawNormalized, { allowedPrefixes: opts.allowedPrefixes });
+    if (category === "deprecation" && !opts.forceCategory) {
+      const depSentences = rawNormalized
+        .split(/(?<=[.!?])\s+/)
+        .filter((s) => DEPRECATION_SIGNAL_REGEX.test(s));
+      if (depSentences.length > 0) {
+        const strippedIds = [
+          ...new Set(
+            depSentences.flatMap((s) =>
+              extractModelIds(stripReplacementClauses(s), {
+                allowedPrefixes: opts.allowedPrefixes,
+                limit: Number.POSITIVE_INFINITY,
+              }),
+            ),
+          ),
+        ];
+        if (strippedIds.length > 0) {
+          models = strippedIds.slice(0, 8);
+        } else {
+          const fallbackDepIds = [
+            ...new Set(
+              depSentences.flatMap((s) =>
+                extractModelIds(s, {
+                  allowedPrefixes: opts.allowedPrefixes,
+                  limit: Number.POSITIVE_INFINITY,
+                }),
+              ),
+            ),
+          ];
+          if (fallbackDepIds.length > 0) {
+            models = fallbackDepIds.slice(0, 8);
+          }
+        }
+      }
+    }
+
+    if (!opts.forceCategory && category === "new_model" && models.length === 0) {
+      return;
+    }
+
     const summary = firstSentence(cleaned, 220);
     const quote = firstSentence(cleaned, 200);
     const slugTail = summary
@@ -183,13 +305,21 @@ export function extractDatedChangelogEvents(
       severity,
       confidence,
       models_affected: models,
-      title: firstSentence(cleaned, 90),
+      title,
       agent_summary: summary,
       evidence_quote: quote,
       source_url: opts.sourceUrl,
       published_at: minIsoDate(currentDate, todayIso),
       detected_at: opts.detectedAt,
     });
+  };
+
+  const flushSection = () => {
+    if (!currentDate || buffer.length === 0 || events.length >= limit) return;
+    for (const item of splitTopLevelBulletItems(buffer.join("\n"))) {
+      if (events.length >= limit) break;
+      emitItem(item);
+    }
   };
 
   for (const line of lines) {
@@ -264,6 +394,39 @@ const BLOCK_TAGS = new Set([
   "tr",
 ]);
 
+export function stripStyleAndScriptBlocks(
+  raw: string,
+  tags: readonly ("style" | "script")[] = ["style"],
+): string {
+  let current = raw;
+  for (const tag of tags) {
+    const openRe = new RegExp(`<${tag}(?:\\s[^>]*)?>`, "gi");
+    const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
+    const out: string[] = [];
+    let pos = 0;
+
+    while (pos < current.length) {
+      openRe.lastIndex = pos;
+      const openMatch = openRe.exec(current);
+      if (!openMatch) {
+        out.push(current.slice(pos));
+        break;
+      }
+      out.push(current.slice(pos, openMatch.index));
+      closeRe.lastIndex = openRe.lastIndex;
+      const closeMatch = closeRe.exec(current);
+      if (!closeMatch) {
+        // Discard unclosed trailing tag block cleanly without scanning backward
+        break;
+      }
+      pos = closeRe.lastIndex;
+    }
+
+    current = out.join("");
+  }
+  return current;
+}
+
 export function stripHtmlToText(html: string, preserveBlockNewlines = false): string {
   const chunks: string[] = [];
   let pos = 0;
@@ -287,13 +450,13 @@ export function stripHtmlToText(html: string, preserveBlockNewlines = false): st
     const tagLower = rawTag.replace(/^\//, "").split(/[\s/]/, 1)[0]?.toLowerCase() ?? "";
 
     if (!rawTag.startsWith("/") && (tagLower === "script" || tagLower === "style")) {
-      const lowerRest = html.toLowerCase();
-      const closeIdx = lowerRest.indexOf(`</${tagLower}`, gt + 1);
-      if (closeIdx === -1) {
+      const closeRe = tagLower === "script" ? /<\/script\s*>/gi : /<\/style\s*>/gi;
+      closeRe.lastIndex = gt + 1;
+      const closeMatch = closeRe.exec(html);
+      if (!closeMatch) {
         break;
       }
-      const closeEnd = html.indexOf(">", closeIdx);
-      pos = closeEnd === -1 ? html.length : closeEnd + 1;
+      pos = closeRe.lastIndex;
       chunks.push(" ");
       continue;
     }
@@ -352,7 +515,10 @@ export function extractModelIds(
   return Number.isFinite(limit) ? unique.slice(0, limit) : unique;
 }
 
-export function classifyUpdateText(text: string): {
+export function classifyUpdateText(
+  text: string,
+  titleHint?: string,
+): {
   category: EventCategory;
   severity: EventSeverity;
   confidence: ConfidenceLevel;
@@ -365,13 +531,23 @@ export function classifyUpdateText(text: string): {
   ) {
     return { category: "breaking_change", severity: "critical", confidence: "medium" };
   }
-  if (/\b(deprecat|retir|shutdown|shut down|automatically route|sunset)\b/.test(lower)) {
+  if (DEPRECATION_SIGNAL_REGEX.test(lower)) {
     return { category: "deprecation", severity: "warning", confidence: "high" };
   }
-  if (/\b(pricing|price|per million|cost per|billing|rates)\b/.test(lower)) {
+  const pricingRegex = /\b(?:pricing|price|per million|cost per|billing|rates)\b/;
+  const titleLower = (titleHint ?? firstSentence(text, 120)).toLowerCase();
+  if (pricingRegex.test(titleLower) && !/\bgenerally available\b|\(ga\)/i.test(titleLower)) {
     return { category: "pricing", severity: "info", confidence: "medium" };
   }
-  return { category: "new_model", severity: "info", confidence: "medium" };
+  if (
+    /\b(?:generally available|now available|releas\w*|launch\w*|introduc\w*)\b|\(ga\)/i.test(lower)
+  ) {
+    return { category: "new_model", severity: "info", confidence: "medium" };
+  }
+  if (pricingRegex.test(lower)) {
+    return { category: "pricing", severity: "info", confidence: "medium" };
+  }
+  return { category: "new_model", severity: "info", confidence: "low" };
 }
 
 export async function ingestFullCatalog(options?: {
@@ -474,7 +650,11 @@ export async function ingestFullCatalog(options?: {
     for (const patch of pRes.models) {
       const key = `${patch.provider}:${patch.canonical_id.toLowerCase()}`;
       const existing = modelMap.get(key);
+      const authority = patch.authority ?? "explicit";
       if (!existing) {
+        if (authority === "mention" && !patch.createIfMissing) {
+          continue;
+        }
         modelMap.set(key, {
           canonical_id: patch.canonical_id,
           aliases: patch.aliases ?? [],
@@ -501,7 +681,6 @@ export async function ingestFullCatalog(options?: {
           ...existing.api_constraints,
           ...(patch.api_constraints ?? []),
         ]);
-        const authority = patch.authority ?? "explicit";
 
         if (authority === "mention") {
           modelMap.set(key, {
@@ -516,6 +695,13 @@ export async function ingestFullCatalog(options?: {
             (patch.status ?? "active") === "active" &&
             !patch.deprecation_date &&
             !patch.shutdown_date;
+          const isAggregatorOrigin =
+            existing.official_url.includes("BerriAI/litellm") ||
+            existing.official_url.includes("models.dev");
+          const mergedOfficialUrl =
+            isExplicitActive && !isAggregatorOrigin && /deprecat/i.test(patch.official_url)
+              ? existing.official_url
+              : patch.official_url;
           modelMap.set(key, {
             ...existing,
             aliases: [...mergedAliases],
@@ -531,7 +717,7 @@ export async function ingestFullCatalog(options?: {
               ? null
               : (patch.replacement_id ?? existing.replacement_id),
             api_constraints: [...mergedConstraints],
-            official_url: patch.official_url,
+            official_url: mergedOfficialUrl,
             source_origin: "live_verified",
             last_verified_at: generatedAt,
           });

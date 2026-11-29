@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseLiteLlmChangelogRss } from "../src/enrichers/litellm.js";
 import { parseClaudeDeprecations } from "../src/providers/claude.js";
-import { parseDeepSeekUpdatesHtml } from "../src/providers/deepseek.js";
+import { parseDeepSeekDocs, parseDeepSeekUpdatesHtml } from "../src/providers/deepseek.js";
 import { parseGeminiDeprecations } from "../src/providers/gemini.js";
 import { parseKimiDocs } from "../src/providers/kimi.js";
 import { parseOpenAiDeprecations } from "../src/providers/openai.js";
@@ -35,18 +35,30 @@ describe("Provider registry and 5 official adapters", () => {
   });
 
   it("parses Gemini Markdoc deprecation tables", () => {
-    const parsed = parseGeminiDeprecations(
+    const parsedWithEditorial = parseGeminiDeprecations(
+      fixture("gemini-deprecations.sample.md"),
+      "2026-11-26T08:00:00Z",
+      new Date("2026-11-26T08:00:00Z"),
+      "## November 2, 2026\n\n* `gemini-2.5-pro` is deprecated; effective December 1, 2026 requests automatically route to `gemini-3.8-flash`.",
+    );
+    const pro25 = parsedWithEditorial.models.find((m) => m.canonical_id === "gemini-2.5-pro");
+    expect(pro25?.status).toBe("deprecated");
+    expect(pro25?.shutdown_date).toBe("2026-12-01");
+    expect(pro25?.replacement_id).toBe("gemini-3.8-flash");
+    const pro25Event = parsedWithEditorial.events.find((e) =>
+      e.models_affected.includes("gemini-2.5-pro"),
+    );
+    expect(pro25Event?.published_at).toBe("2026-11-02");
+    expect(pro25Event?.effective_date).toBe("2026-12-01");
+
+    // Without changelog announcement date, future shutdown updates model metadata without stamping todayIso
+    const parsedNoChangelog = parseGeminiDeprecations(
       fixture("gemini-deprecations.sample.md"),
       "2026-11-26T08:00:00Z",
       new Date("2026-11-26T08:00:00Z"),
     );
-    const pro25 = parsed.models.find((m) => m.canonical_id === "gemini-2.5-pro");
-    expect(pro25?.status).toBe("deprecated");
-    expect(pro25?.shutdown_date).toBe("2026-12-01");
-    expect(pro25?.replacement_id).toBe("gemini-3.8-flash");
-    const pro25Event = parsed.events.find((e) => e.models_affected.includes("gemini-2.5-pro"));
-    expect(pro25Event?.published_at).toBe("2026-11-26");
-    expect(pro25Event?.effective_date).toBe("2026-12-01");
+    expect(parsedNoChangelog.models[0]?.status).toBe("deprecated");
+    expect(parsedNoChangelog.events).toHaveLength(0);
 
     const distantGemini = parseGeminiDeprecations(
       "{% table %}\n* Model\n* Shutdown date\n* Recommended replacement\n---\n* `gemini-3.5-flash`\n* 2028-05-14\n* `gemini-4-neon`\n{% /table %}",
@@ -71,6 +83,7 @@ describe("Provider registry and 5 official adapters", () => {
     const opus55 = parsed.models.find((m) => m.canonical_id === "claude-opus-5-5");
     expect(opus55?.status).toBe("active");
     expect(opus55?.shutdown_date).toBeNull();
+    expect(opus55?.official_url).toBe("https://platform.claude.com/docs/en/models/overview.md");
   });
 
   it("parses OpenAI deprecation tables, DeepSeek updates HTML, and Kimi docs", () => {
@@ -88,6 +101,42 @@ describe("Provider registry and 5 official adapters", () => {
     );
     expect(deepseek.events[0]?.published_at).toBe("2026-11-13");
     expect(deepseek.models[0]?.canonical_id).toBe("deepseek-flash");
+
+    const dsDocs = parseDeepSeekDocs(
+      fixture("deepseek-pricing.sample.md"),
+      fixture("deepseek-updates.sample.md"),
+      "2026-11-26T08:00:00Z",
+    );
+    const dsFlash = dsDocs.models.find((m) => m.canonical_id === "deepseek-flash");
+    const dsPro = dsDocs.models.find((m) => m.canonical_id === "deepseek-v4-pro");
+    const dsV4Flash = dsDocs.models.find((m) => m.canonical_id === "deepseek-v4-flash");
+    const dsChatMd = dsDocs.models.find((m) => m.canonical_id === "deepseek-chat");
+    expect(dsFlash).toMatchObject({
+      authority: "explicit",
+      status: "active",
+      aliases: ["deepseek-v4.1-flash-1017"],
+    });
+    expect(dsPro).toMatchObject({
+      authority: "explicit",
+      status: "active",
+      aliases: ["deepseek-v4-pro-0813"],
+    });
+    expect(dsV4Flash).toMatchObject({
+      authority: "explicit",
+      status: "deprecated",
+      replacement_id: "deepseek-flash",
+      shutdown_date: null,
+    });
+    expect(dsChatMd).toMatchObject({
+      authority: "explicit",
+      status: "retired",
+      shutdown_date: "2026-07-24",
+    });
+    // Multi-### section splitting on 2026-10-17 drops model-less Search API note & emits V4.1-Flash event
+    expect(dsDocs.events.map((e) => e.title)).toEqual([
+      "DeepSeek-V4.1-Flash-1017 Update",
+      "Legacy Name Retirement",
+    ]);
 
     const sanitizedDeepseek = parseDeepSeekUpdatesHtml(
       "<article><p>Date: 2026-11-13</p><h2>Safe title</h2><script>alert(1)</script><p>The deepseek-v4-pro model replaces legacy models. The two legacy API model names, deepseek-chat and deepseek-reasoner, will be discontinued in three months (2026-07-24).</p></article>",
@@ -137,18 +186,45 @@ describe("Provider registry and 5 official adapters", () => {
     expect(kimi.events.some((e) => e.id === "evt_kimi_dep_kimi-k2.7-code_20261231")).toBe(true);
   });
 
-  it("extracts dated changelog events and merges full catalog offline", async () => {
+  it("extracts dated changelog events, classifies accurately, and merges full catalog offline", async () => {
     const chgEvents = extractDatedChangelogEvents(
-      "## November 19, 2026\n\n* Released `gemini-4-neon` on the Gemini API for low-latency coding.",
+      [
+        "## November 23, 2026",
+        "",
+        "* A fix is live for an undercount of web searches in the Analytics API.",
+        "* Text generated by Claude Opus 4.6 carries a watermark note without model code IDs.",
+        "",
+        "## November 19, 2026",
+        "",
+        "* **Gemini 4 Neon generally available (GA)**: Released `gemini-4-neon` with updated $2.00 per million token pricing.",
+        "",
+        "## November 2, 2026",
+        "",
+        "* **Gemini 2.5 Pro deprecation**: `gemini-2.5-pro` is deprecated; effective December 1, 2026 requests automatically route to `gemini-3.8-flash`.",
+        "* **Gemini 3.8 Flash migration**: New capabilities launched in `gemini-3.8-flash` today.",
+      ].join("\n"),
       {
         provider: "gemini",
         sourceUrl: "https://ai.google.dev/gemini-api/docs/changelog.md.txt",
         detectedAt: "2026-11-26T08:00:00Z",
       },
     );
-    expect(chgEvents).toHaveLength(1);
-    expect(chgEvents[0].published_at).toBe("2026-11-19");
-    expect(chgEvents[0].models_affected).toContain("gemini-4-neon");
+    expect(chgEvents).toHaveLength(3);
+    expect(chgEvents[0]).toMatchObject({
+      published_at: "2026-11-19",
+      category: "new_model",
+      models_affected: ["gemini-4-neon"],
+    });
+    expect(chgEvents[1]).toMatchObject({
+      published_at: "2026-11-02",
+      category: "deprecation",
+      models_affected: ["gemini-2.5-pro"],
+    });
+    expect(chgEvents[2]).toMatchObject({
+      published_at: "2026-11-02",
+      category: "new_model",
+      models_affected: ["gemini-3.8-flash"],
+    });
 
     const fakeFetch: typeof fetch = async (input) => {
       const parsedUrl = new URL(String(input));
@@ -182,8 +258,29 @@ describe("Provider registry and 5 official adapters", () => {
       ) {
         return new Response(fixture("openai-deprecations.sample.md"), { status: 200 });
       }
+      if (
+        parsedUrl.hostname === "api-docs.deepseek.com" &&
+        parsedUrl.pathname.endsWith("/pricing.md")
+      ) {
+        return new Response(fixture("deepseek-pricing.sample.md"), { status: 200 });
+      }
+      if (
+        parsedUrl.hostname === "api-docs.deepseek.com" &&
+        parsedUrl.pathname.endsWith("/updates.md")
+      ) {
+        return new Response(fixture("deepseek-updates.sample.md"), { status: 200 });
+      }
       if (parsedUrl.hostname === "api-docs.deepseek.com" && parsedUrl.pathname === "/updates") {
         return new Response(fixture("deepseek-updates.sample.html"), { status: 200 });
+      }
+      if (
+        parsedUrl.hostname === "www.alibabacloud.com" &&
+        parsedUrl.pathname.endsWith("/newly-released-models.md")
+      ) {
+        return new Response(
+          '<Tabs><Tab title="Singapore">\n### 2026-11-16\n#### qwen4-max-preview\nPreview Qwen 4 release.\n</Tab></Tabs>',
+          { status: 200 },
+        );
       }
       if (parsedUrl.hostname === "platform.kimi.ai" && parsedUrl.pathname === "/docs/models.md") {
         return new Response(
@@ -207,6 +304,12 @@ describe("Provider registry and 5 official adapters", () => {
     const opus = result.snapshot.models.find((m) => m.canonical_id === "claude-opus-5-5");
     expect(opus?.context_window).toBe(1000000);
     expect(opus?.source_origin).toBe("live_verified");
+    expect(result.snapshot.models.some((m) => m.canonical_id === "deepseek-v4.1-flash-1017")).toBe(
+      false,
+    );
+    expect(
+      result.snapshot.models.find((m) => m.canonical_id === "qwen4-max-preview")?.source_origin,
+    ).toBe("live_verified");
 
     // Mention-authority patch must not overwrite existing catalog shutdown_date or official_url
     const kimiFallback = await ingestFullCatalog({
@@ -252,6 +355,8 @@ describe("Provider registry and 5 official adapters", () => {
         "<item><title>GPT-5.4 added on OpenAI</title><description>Direct openai/gpt-5.4 model added</description><pubDate>Thu, 26 Nov 2026 04:00:00 GMT</pubDate></item>",
         "<item><title>Gemini 2.5 Flash on Google AI Studio: Output cost per image token flex price added</title><description>gemini-2.5-flash pricing</description><pubDate>Thu, 26 Nov 2026 04:00:00 GMT</pubDate></item>",
         "<item><title>Claude Opus 4.5 on Anthropic: Deprecation date added: 2027-01-22</title><description>claude-opus-4-5 deprecated</description><pubDate>Thu, 26 Nov 2026 04:00:00 GMT</pubDate></item>",
+        "<item><title>Claude Mythos Preview on Anthropic: Deprecation date removed</title><description>claude-mythos-preview</description><pubDate>Thu, 26 Nov 2026 04:00:00 GMT</pubDate></item>",
+        "<item><title>Grok Code Fast on xAI: Deprecation date added: 2026-05-15</title><description>grok-code-fast</description><pubDate>Thu, 26 Nov 2026 04:00:00 GMT</pubDate></item>",
         "</channel></rss>",
       ].join(""),
       "2026-11-26T08:00:00Z",
@@ -352,12 +457,15 @@ describe("Provider registry and 5 official adapters", () => {
 
     const qwenParsed = parseQwenDocs(
       [
-        "# Recommended models",
+        "# Recommended models İ",
         "<style>.rkb-ask-ai { color: red; }</style>",
-        '<CardGroup cols={3}><Card title="qwen4-max">Flagship</Card><Card title="happyoyster-1.0-acting">Roleplay</Card><Card title="qwen3-rerank">Rerank</Card></CardGroup>',
+        '<CardGroup cols={3}><Card title="qwen4-max">Flagship</Card><Card title="happyoyster-1.0-acting">Roleplay</Card></CardGroup>',
+        "<style>.rkb-inline-banner { color: blue; }</style>",
+        '<CardGroup cols={3}><Card title="qwen3.8-flash">Fast</Card><Card title="qwen3-rerank">Rerank</Card></CardGroup>',
       ].join("\n"),
       [
         '<Tabs><Tab title="Singapore">',
+        "<style>.intl-note { display: none; }</style>",
         "### 2026-11-25",
         "#### decision-model",
         "Business classifier.",
@@ -367,6 +475,10 @@ describe("Provider registry and 5 official adapters", () => {
         "### 2026-11-16",
         "#### qwen4-max",
         "Flagship Qwen 4 reasoning and coding release.",
+        '</Tab><Tab title="US (Virginia)">',
+        "### 2026-11-19",
+        "#### qwen3.8-us-only",
+        "US region only.",
         '</Tab><Tab title="China (Beijing)">',
         "### 2026-11-18",
         "#### qwen3.8-china-only",
@@ -375,12 +487,13 @@ describe("Provider registry and 5 official adapters", () => {
       ].join("\n"),
       [
         "# API compatibility upgrades",
+        "<style>.compat-box { padding: 4px; }</style>",
         "## November 2, 2026",
         "<table><tbody><tr><td>Align `max_tokens`</td><td>DashScope API</td><td>Starting with `qwen4-max-preview` / `qwen4-max`, `max_tokens` caps reasoning plus final answer combined.</td></tr></tbody></table>",
       ].join("\n"),
       "2026-11-27T08:00:00Z",
     );
-    expect(qwenParsed.models.map((m) => m.canonical_id)).toEqual(["qwen4-max"]);
+    expect(qwenParsed.models.map((m) => m.canonical_id)).toEqual(["qwen4-max", "qwen3.8-flash"]);
     expect(qwenParsed.events).toHaveLength(2);
     expect(qwenParsed.events[0]).toMatchObject({
       provider: "qwen",

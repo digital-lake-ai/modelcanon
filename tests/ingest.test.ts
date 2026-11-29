@@ -34,6 +34,49 @@ describe("HTTP fetcher, atomic cache, and catalog enrichers", () => {
         fetchImpl: async () => new Response("0123456789ABCDEF", { status: 200 }),
       }),
     ).rejects.toBeInstanceOf(FetchLimitError);
+
+    // Stream truncation cancels cleanly, bypasses Content-Length maxBytes, and rewinds to '\n'
+    let streamCancelled = false;
+    const largeStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("first line\nsecond line\nthird line extra"));
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+    const truncStream = await fetchResource("https://example.com/stream.md", {
+      maxBytes: 10,
+      truncateAtBytes: 18,
+      fetchImpl: async () =>
+        new Response(largeStream, { status: 200, headers: { "content-length": "999999" } }),
+    });
+    expect(streamCancelled).toBe(true);
+    expect(truncStream.truncated).toBe(true);
+    expect(truncStream.body).toBe("first line\n");
+    expect(truncStream.bytesRead).toBe(Buffer.byteLength("first line\n", "utf8"));
+
+    // Non-stream fallback (!response.body) truncation and un-truncated omission
+    const truncString = await fetchResource("https://example.com/string.md", {
+      maxBytes: 5,
+      truncateAtBytes: 16,
+      fetchImpl: async () =>
+        ({
+          status: 200,
+          ok: true,
+          headers: new Headers({ "content-length": "500" }),
+          body: null,
+          text: async () => "line-one\nline-two-oversized",
+        }) as unknown as Response,
+    });
+    expect(truncString.truncated).toBe(true);
+    expect(truncString.body).toBe("line-one\n");
+
+    const untruncated = await fetchResource("https://example.com/small.md", {
+      truncateAtBytes: 128,
+      fetchImpl: async () => new Response("small payload", { status: 200 }),
+    });
+    expect(untruncated.truncated).toBeUndefined();
   });
 
   it("writes atomic cache and falls back cleanly to memory or bundled seed", async () => {

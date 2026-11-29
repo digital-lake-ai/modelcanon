@@ -168,13 +168,13 @@ function toNonNegativeNumberOrNull(value: unknown): number | null {
 function defaultProviderDocUrl(provider: ProviderId): string {
   switch (provider) {
     case "gemini":
-      return "https://ai.google.dev/gemini-api/docs";
+      return "https://aistudio.google.com/docs/models";
     case "claude":
-      return "https://platform.claude.com/docs/en/release-notes/overview";
+      return "https://platform.claude.com/docs/en/models/overview.md";
     case "openai":
       return "https://developers.openai.com/api/docs";
     case "deepseek":
-      return "https://api-docs.deepseek.com/updates";
+      return "https://api-docs.deepseek.com/quick_start/pricing.md";
     case "kimi":
       return "https://platform.moonshot.ai/docs/pricing/chat";
     case "xai":

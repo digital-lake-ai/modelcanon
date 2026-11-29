@@ -7,6 +7,7 @@ import {
   type ProviderModelPatch,
   stripHtmlToText,
   stripMarkdownNoise,
+  stripStyleAndScriptBlocks,
 } from "../registry/providers.js";
 import type { UpdateEvent } from "../schema/models.js";
 import type { HttpCacheMetadata } from "../store/cache.js";
@@ -21,9 +22,18 @@ const QWEN_ALLOWED_PREFIX_REGEX = /^(?:qwen(?:\d|-)|qwq-)[a-z0-9._-]*$/i;
 const QWEN_EXCLUDE_AUX_REGEX = /(?:rerank|embedding)/i;
 const CARD_TITLE_REGEX = /<Card\s+title="([^"]{1,80})"/g;
 
-function stripLeadingStyleBlock(raw: string): string {
-  const closeStyleIdx = raw.lastIndexOf("</style>");
-  return closeStyleIdx >= 0 ? raw.slice(closeStyleIdx + 8) : raw;
+function extractSingaporeTabSection(markdown: string): string {
+  const singaporeIdx = markdown.indexOf('<Tab title="Singapore"');
+  if (singaporeIdx >= 0) {
+    const tagCloseIdx = markdown.indexOf(">", singaporeIdx);
+    const contentStart = tagCloseIdx >= 0 ? tagCloseIdx + 1 : singaporeIdx;
+    const nextTabIdx = markdown.indexOf("<Tab title=", contentStart);
+    return nextTabIdx >= 0
+      ? markdown.slice(contentStart, nextTabIdx)
+      : markdown.slice(contentStart);
+  }
+  const beijingIdx = markdown.indexOf('<Tab title="China (Beijing)"');
+  return beijingIdx >= 0 ? markdown.slice(0, beijingIdx) : markdown;
 }
 
 function isPureQwenModelId(rawId: string): boolean {
@@ -44,7 +54,7 @@ export function parseQwenDocs(
   const events: UpdateEvent[] = [];
   const todayIso = detectedAt.slice(0, 10);
 
-  const cleanModels = stripLeadingStyleBlock(modelsMd);
+  const cleanModels = stripStyleAndScriptBlocks(modelsMd, ["style"]);
   for (const match of cleanModels.matchAll(CARD_TITLE_REGEX)) {
     const candidate = match[1].trim().toLowerCase();
     if (!isPureQwenModelId(candidate)) continue;
@@ -58,9 +68,8 @@ export function parseQwenDocs(
   }
 
   // Scope newly-released-models.md strictly to the International (Singapore) tab
-  const cleanReleased = stripLeadingStyleBlock(newlyReleasedMd);
-  const beijingIdx = cleanReleased.indexOf('<Tab title="China (Beijing)"');
-  const intlSection = beijingIdx >= 0 ? cleanReleased.slice(0, beijingIdx) : cleanReleased;
+  const cleanReleased = stripStyleAndScriptBlocks(newlyReleasedMd, ["style"]);
+  const intlSection = extractSingaporeTabSection(cleanReleased);
 
   let currentDate: string | null = null;
   let currentHeading: string | null = null;
@@ -76,6 +85,7 @@ export function parseQwenDocs(
         canonical_id: id,
         provider: "qwen",
         authority: "mention",
+        createIfMissing: true,
         status: "active",
         official_url: QWEN_NEW_MODELS_MD_URL,
       });
@@ -141,7 +151,7 @@ export function parseQwenDocs(
   }
   flushRelease();
 
-  const cleanCompat = stripLeadingStyleBlock(compatMd);
+  const cleanCompat = stripStyleAndScriptBlocks(compatMd, ["style"]);
   const compatEvents = extractDatedChangelogEvents(cleanCompat, {
     provider: "qwen",
     sourceUrl: QWEN_COMPAT_MD_URL,
@@ -173,6 +183,7 @@ export const qwenAdapter: ProviderAdapter = {
       fetchResource(QWEN_NEW_MODELS_MD_URL, {
         accept: "text/markdown, text/plain",
         maxBytes: 2 * 1024 * 1024,
+        truncateAtBytes: 96 * 1024,
         fetchImpl: options?.fetchImpl,
       }),
       fetchResource(QWEN_COMPAT_MD_URL, {

@@ -1,8 +1,8 @@
 import { fetchResource } from "../http/fetcher.js";
 import {
   extractDatedChangelogEvents,
+  extractEditorialDeprecationDates,
   extractModelIds,
-  minIsoDate,
   type ProviderAdapter,
   type ProviderIngestionResult,
   type ProviderModelPatch,
@@ -13,6 +13,7 @@ import {
 import type { UpdateEvent } from "../schema/models.js";
 import type { HttpCacheMetadata } from "../store/cache.js";
 
+export const GEMINI_MODELS_URL = "https://aistudio.google.com/docs/models";
 export const GEMINI_DEPRECATIONS_URL = "https://ai.google.dev/gemini-api/docs/deprecations.md.txt";
 export const GEMINI_CHANGELOG_URL = "https://ai.google.dev/gemini-api/docs/changelog.md.txt";
 export const GEMINI_LLMS_URL = "https://ai.google.dev/gemini-api/docs/llms.txt";
@@ -21,10 +22,15 @@ export function parseGeminiDeprecations(
   markdown: string,
   detectedAt: string,
   now: Date = new Date(detectedAt),
+  changelogMarkdown: string = "",
 ): { models: ProviderModelPatch[]; events: UpdateEvent[] } {
   const models: ProviderModelPatch[] = [];
   const events: UpdateEvent[] = [];
   const tables = parseMarkdocTables(markdown);
+  const todayIso = detectedAt.slice(0, 10);
+  const editorialDates = changelogMarkdown
+    ? extractEditorialDeprecationDates(changelogMarkdown, todayIso)
+    : new Map<string, string>();
 
   for (const table of tables) {
     for (const row of table.rows) {
@@ -37,6 +43,7 @@ export function parseGeminiDeprecations(
       const shutdownIso = parseFlexibleDate(shutdownCell);
       const isRetired =
         shutdownIso !== null && Date.parse(`${shutdownIso}T00:00:00Z`) <= now.getTime();
+      const status = isRetired ? "retired" : shutdownIso ? "deprecated" : "active";
       const replacementIds = extractModelIds(replacementCell);
       const replacementId = replacementIds[0] ?? null;
 
@@ -49,21 +56,31 @@ export function parseGeminiDeprecations(
         models.push({
           canonical_id: id,
           provider: "gemini",
-          status: isRetired ? "retired" : shutdownIso ? "deprecated" : "active",
+          status,
           deprecation_date: null,
           shutdown_date: shutdownIso,
           replacement_id: replacementId,
           api_constraints: constraints,
-          official_url: GEMINI_DEPRECATIONS_URL,
+          official_url: status === "active" ? GEMINI_MODELS_URL : GEMINI_DEPRECATIONS_URL,
         });
       }
 
       if (shutdownIso) {
-        const todayIso = detectedAt.slice(0, 10);
         const shutdownMs = Date.parse(`${shutdownIso}T00:00:00Z`);
         const withinHorizon =
           shutdownIso <= todayIso || shutdownMs - now.getTime() <= 180 * 86_400_000;
         if (withinHorizon) {
+          const editorialDate =
+            modelIds
+              .map((id) => editorialDates.get(id))
+              .filter((d): d is string => typeof d === "string" && d <= shutdownIso)
+              .sort()
+              .pop() ?? null;
+          const publishedAt = editorialDate ?? (shutdownIso <= todayIso ? shutdownIso : null);
+          if (!publishedAt) {
+            continue;
+          }
+
           const cleanReplacement = stripMarkdownNoise(replacementCell);
           events.push({
             id: `evt_gemini_dep_${modelIds[0]}_${shutdownIso.replace(/-/g, "")}`,
@@ -81,7 +98,7 @@ export function parseGeminiDeprecations(
                 200,
               ),
             source_url: GEMINI_DEPRECATIONS_URL,
-            published_at: minIsoDate(shutdownIso, todayIso),
+            published_at: publishedAt,
             effective_date: shutdownIso,
             detected_at: detectedAt,
           });
@@ -96,7 +113,7 @@ export function parseGeminiDeprecations(
 export const geminiAdapter: ProviderAdapter = {
   id: "gemini",
   displayName: "Google Gemini",
-  primaryUrls: [GEMINI_DEPRECATIONS_URL, GEMINI_CHANGELOG_URL, GEMINI_LLMS_URL],
+  primaryUrls: [GEMINI_MODELS_URL, GEMINI_DEPRECATIONS_URL, GEMINI_CHANGELOG_URL, GEMINI_LLMS_URL],
   async ingest(options): Promise<ProviderIngestionResult> {
     const now = options?.now ? options.now() : new Date();
     const detectedAt = now.toISOString();
@@ -117,26 +134,28 @@ export const geminiAdapter: ProviderAdapter = {
 
     const models: ProviderModelPatch[] = [];
     const events: UpdateEvent[] = [];
+    const depBody = depRes.status === "fulfilled" && depRes.value.body ? depRes.value.body : "";
+    const chgBody = chgRes.status === "fulfilled" && chgRes.value.body ? chgRes.value.body : "";
 
-    if (depRes.status === "fulfilled" && depRes.value.body) {
+    if (depRes.status === "fulfilled" && depBody) {
       sources[GEMINI_DEPRECATIONS_URL] = {
         etag: depRes.value.etag,
         lastModified: depRes.value.lastModified,
         sha256: depRes.value.sha256,
       };
-      const parsed = parseGeminiDeprecations(depRes.value.body, detectedAt, now);
+      const parsed = parseGeminiDeprecations(depBody, detectedAt, now, chgBody);
       models.push(...parsed.models);
       events.push(...parsed.events);
     }
 
-    if (chgRes.status === "fulfilled" && chgRes.value.body) {
+    if (chgRes.status === "fulfilled" && chgBody) {
       sources[GEMINI_CHANGELOG_URL] = {
         etag: chgRes.value.etag,
         lastModified: chgRes.value.lastModified,
         sha256: chgRes.value.sha256,
       };
       events.push(
-        ...extractDatedChangelogEvents(chgRes.value.body, {
+        ...extractDatedChangelogEvents(chgBody, {
           provider: "gemini",
           sourceUrl: GEMINI_CHANGELOG_URL,
           detectedAt,
