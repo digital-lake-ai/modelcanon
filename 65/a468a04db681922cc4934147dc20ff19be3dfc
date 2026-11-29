@@ -1,0 +1,39 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.2",
+  "timestamp": "2026-11-29T03:24:19.425Z",
+  "issue": {
+    "id": 26,
+    "title": "fix(catalog): v0.2.1 Qwen truncation, DeepSeek Markdown specs, event hygiene, and normalization",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T6",
+    "title": "Enforce v0.2.1 catalog/event invariants, prefix normalization, and rebuild live seed",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/domain/normalize.ts",
+        "tests/normalize.test.ts",
+        "tests/mcp-server.test.ts",
+        "tests/rank.test.ts",
+        "tests/fixtures/deepseek-pricing.sample.md",
+        "scripts/build-seed.mjs",
+        "data/seed.json"
+      ],
+      "forbiddenFiles": [
+        "src/mcp/tools.ts",
+        "src/schema/models.ts"
+      ],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npx biome check --error-on-warnings . && npm run build && npm run seed:check && npm test",
+      "assignee": "gemini/4-hydrogen (antigravity)",
+      "isolation": "subagent"
+    },
+    "durationSec": 10
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
