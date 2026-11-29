@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-11-29
+
+### Fixed
+- **Qwen Multi-`<style>` Extraction & Cold-Start Latency (`T1`, `H1`, `H2`):** Replaced `lastIndexOf("</style>")` with linear `O(n)` `stripStyleAndScriptBlocks()` directly on raw text across Qwen docs (`recovering qwen4-max`, `qwen3.8-flash`, and `qwen3.7-plus` as `live_verified`), isolated `newly-released-models.md` strictly to the `Singapore` tab before `US (Virginia)` / `China (Beijing)`, added newline-safe streaming prefix truncation (`truncateAtBytes: 96 * 1024`, optional `truncated: true`) to `fetchResource`, and raised `DEFAULT_REVALIDATE_BUDGET_MS` to `3000`.
+- **Consistent `exact` vs `normalized` `match_strategy` & `qwen-<digit>` Folding (`T2`, `T6`, `H6`):** Folded hyphenated numeric Qwen inputs (`qwen-4-max`, `qwen/qwen-4-max`, `qwen/4-max` -> `qwen4-max`), added intra-provider active tie-breaking in `selectUniqueProviderMatch`, and clarified resolution hierarchy: all vendor-prefixed inputs (`xai/grok-4.7`, `anthropic/claude-opus-5-5`, `deepseek/deepseek-flash`, `models/gemini-*`) now consistently report `match_strategy: "normalized"`, reserving `"exact"` strictly for unprefixed `canonical_id` and unprefixed literal `aliases`.
+- **Event Classification Hygiene & LiteLLM RSS Filtering (`T3`, `H4`):** Fixed `\b(deprecat|retir|...)` word-boundary bugs with `\w*`, prioritized GA/launch signals ahead of body pricing tokens while letting title pricing lead, split changelog sections per top-level bullet, scoped deprecation `models_affected` away from replacement clauses, dropped empty non-LiteLLM `new_model` notes, and excluded LiteLLM `"Deprecation date removed"` and `> 30d` retrospective backfills.
+- **Official DeepSeek Markdown Ingestion & Orphan `mention` Guard (`T4`, `H7`):** Migrated `deepseekAdapter` to `api-docs.deepseek.com/quick_start/pricing.md` (column-indexed `MODEL`/`MODEL VERSION` aliases plus footnote `(1)` deprecated redirects for `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` pointing to `deepseek-flash`) and `updates.md` (`###` subheading event splitting), and prevented orphan prose `mention` patches from creating empty `live_verified` records without explicit `createIfMissing`.
+- **Gemini & Claude Editorial Deprecation Dates & Active Catalog URLs (`T5`, `H3`, `H5`):** Resolved Gemini and Claude deprecation `published_at` from editorial changelog dates (ignoring replacement clauses and omitting undated future shutdowns from `get_latest_updates` rather than stamping `todayIso`) and preserved direct HTTP-`200` active catalog documentation URLs (`aistudio.google.com/docs/models`, `platform.claude.com/docs/en/models/overview.md`).
+
+### Changed
+- **Seed Integrity Guards & Snapshot Refresh (`T6`, `T7`):** Enforced 7 catalog/event/normalization invariants in `scripts/build-seed.mjs`, rebuilt `data/seed.json` (`505` models, `166` deprecated, `209` events), and bumped `CACHE_PACKAGE_VERSION` plus all `12` package surfaces to `0.2.1` with zero changes to `src/mcp/tools.ts`, `src/schema/models.ts`, or `dependencies`.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

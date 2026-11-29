@@ -1,6 +1,6 @@
 {
   "name": "@digital-lake/modelcanon",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "mcpName": "io.github.digital-lake-ai/modelcanon",
   "description": "Deterministic MCP server for official AI model changelogs, deprecation tracking, and live API specifications across Gemini, Claude, OpenAI, DeepSeek, Kimi, xAI Grok, Z.ai GLM, and Alibaba Qwen on Linux, macOS, and Windows.",
   "type": "module",
