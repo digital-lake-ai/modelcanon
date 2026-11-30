@@ -1,4 +1,10 @@
-export { getCliVersion, runCli } from "./cli.js";
+export {
+  getCliVersion,
+  type McpCliOptions,
+  parseMcpCliOptions,
+  type RunCliOptions,
+  runCli,
+} from "./cli.js";
 export { resolveModelMatch, stripDateSuffix, stripVendorPrefix } from "./domain/normalize.js";
 export {
   type ActiveModelItem,

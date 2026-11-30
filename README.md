@@ -160,9 +160,34 @@ Example `audit_model_id({ "model_id": "claude-sonnet-4-5" })`:
 ## CLI Usage
 
 ```bash
-npx @digital-lake/modelcanon                       # Start stdio MCP server
-npx @digital-lake/modelcanon audit gpt-4.1 --json  # Audit a single model ID
-npx @digital-lake/modelcanon sync --json           # Refresh local JSON cache
+npx @digital-lake/modelcanon                                 # Start stdio MCP server (default)
+npx @digital-lake/modelcanon --http --port 3000              # Start stateless Streamable HTTP MCP server on 127.0.0.1:3000
+npx @digital-lake/modelcanon audit gpt-4.1 --json            # Audit a single model ID
+npx @digital-lake/modelcanon sync --json                     # Refresh local JSON cache
+```
+
+### Optional Streamable HTTP Transport
+
+ModelCanon uses **`stdio` by default** across `npx`, `uvx`, `Dockerfile`, and `server.json`. Pass `--http` (or `mcp --http`) to expose a **stateless Streamable HTTP** endpoint alongside `GET /healthz`:
+
+```bash
+modelcanon --http --host 127.0.0.1 --port 3000
+```
+
+```bash
+curl -sS -X POST http://127.0.0.1:3000/mcp \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+- **Routes:** `POST /mcp` (JSON responses with shared in-memory `CatalogCacheStore`), `GET` / `HEAD /healthz` (`200 OK`, offline health probe without triggering live catalog ingestion). Other methods on `/mcp` return `405` (`Allow: POST`); unknown paths return `404`.
+- **Configuration & Fail-Closed Security:** CLI flags (`--host`, `--port`) override `MODELCANON_HOST` and `MODELCANON_PORT` (default `127.0.0.1:3000`, request cap `64 KiB`). Non-loopback binds (e.g., `0.0.0.0`) fail closed at startup unless `MODELCANON_ALLOWED_HOSTS` is explicitly set:
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 \
+  -e MODELCANON_ALLOWED_HOSTS=localhost,127.0.0.1 \
+  ghcr.io/digital-lake-ai/modelcanon --http --host 0.0.0.0
 ```
 
 ---

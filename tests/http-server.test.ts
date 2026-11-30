@@ -1,10 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { describe, expect, it } from "vitest";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { describe, expect, it, vi } from "vitest";
+import { parseMcpCliOptions, runCli } from "../src/cli.js";
 import { MCP_SERVER_VERSION, startHttpMcpServer, startHttpServer } from "../src/mcp/server.js";
 import type { CatalogSnapshot } from "../src/schema/models.js";
 import { CatalogCacheStore } from "../src/store/cache.js";
@@ -409,6 +412,95 @@ describe("Stateless Streamable HTTP MCP transport", () => {
       expect(allowedExplicit.status).toBe(200);
     } finally {
       await wildcardHandle.close();
+    }
+  });
+
+  it("parses --http CLI options with flag > env precedence and keeps default stdio port-free", async () => {
+    expect(parseMcpCliOptions([])).toEqual({
+      http: false,
+      host: undefined,
+      port: undefined,
+    });
+
+    expect(
+      parseMcpCliOptions(["--http", "--host", "127.0.0.1", "--port", "4100"], {
+        MODELCANON_HOST: "0.0.0.0",
+        MODELCANON_PORT: "9999",
+      }),
+    ).toEqual({
+      http: true,
+      host: "127.0.0.1",
+      port: 4100,
+    });
+
+    expect(
+      parseMcpCliOptions(["--http"], {
+        MODELCANON_HOST: "::1",
+        MODELCANON_PORT: "4200",
+      }),
+    ).toEqual({
+      http: true,
+      host: "::1",
+      port: 4200,
+    });
+
+    for (const invalidPort of ["0", "65536", "-1", "3000px", "abc", ""]) {
+      expect(() => parseMcpCliOptions(["--http", "--port", invalidPort], {})).toThrow();
+      expect(() =>
+        parseMcpCliOptions(["--http"], {
+          MODELCANON_PORT: invalidPort === "" ? "invalid" : invalidPort,
+        }),
+      ).toThrow();
+    }
+
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      const badCode = await runCli(["--http", "--port", "0"]);
+      expect(badCode).toBe(1);
+
+      const freePort = await new Promise<number>((resolve, reject) => {
+        const probe = createNetServer();
+        probe.once("error", reject);
+        probe.listen(0, "127.0.0.1", () => {
+          const addr = probe.address();
+          const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+          probe.close((err) => (err ? reject(err) : resolve(port)));
+        });
+      });
+
+      stdoutSpy.mockClear();
+      stderrSpy.mockClear();
+
+      const ac = new AbortController();
+      const cliPromise = runCli(["mcp", "--http", "--port", String(freePort)], {
+        signal: ac.signal,
+        env: {},
+      });
+
+      await new Promise((r) => setTimeout(r, 40));
+      const health = await sendRawHttp({
+        port: freePort,
+        method: "GET",
+        path: "/healthz",
+      });
+      expect(health.status).toBe(200);
+      expect(stdoutSpy).not.toHaveBeenCalled();
+      expect(stderrSpy.mock.calls.map((c) => String(c[0])).join("")).toContain(
+        `http://127.0.0.1:${freePort}/mcp`,
+      );
+
+      ac.abort();
+      expect(await cliPromise).toBe(0);
+
+      // Default invocation ("stdio") must never start an HTTP server
+      const stdioStartSpy = vi
+        .spyOn(StdioServerTransport.prototype, "start")
+        .mockResolvedValueOnce(undefined);
+      expect(await runCli([])).toBe(0);
+      expect(stdioStartSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 });

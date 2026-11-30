@@ -4,8 +4,9 @@
 
 | Version | Supported |
 | :--- | :--- |
-| `0.2.x` | Yes |
-| `0.1.x` | Security fixes |
+| `0.3.x` | Yes |
+| `0.2.x` | Security fixes only |
+| `< 0.2.0` | No |
 
 ## Reporting a Vulnerability
 
@@ -29,6 +30,13 @@ ModelCanon is designed as a deterministic, read-only MCP server with strict isol
 - **Read-Only Tool Contracts:** All three MCP tools declare `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`.
 - **No Secret Persistence:** Optional provider API keys (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `XAI_API_KEY`) are used strictly in memory via headers (`x-goog-api-key` for Gemini, never query parameters) and are never written to disk or logs.
 - **Offline & Read-Only Resilience:** Falls back automatically to in-memory caching and the bundled `data/seed.json` snapshot when disk writes or network calls fail.
+
+## Streamable HTTP Transport Security
+
+- **Local Loopback Default:** `stdio` remains the default transport everywhere (`npx`, `uvx`, `Dockerfile`, `server.json`, `smithery.yaml`). Enabling `--http` binds `127.0.0.1:3000` by default.
+- **Fail-Closed Non-Loopback Guard:** Non-loopback bindings (such as `0.0.0.0`) refuse to start unless `MODELCANON_ALLOWED_HOSTS` is explicitly configured.
+- **DNS Rebinding & Abuse Protections:** Every request validates `Host` (allowing `localhost`, `127.0.0.1`, and `[::1]` in loopback mode) and `Origin` (when present) using strict URL parsing, rejects non-`POST` requests on `/mcp` with `405 Allow: POST`, enforces a `64 KiB` request body limit (`413`), and applies `30s` request / `10s` header / `5s` keep-alive timeouts.
+- **No Built-In Authentication or TLS:** `--http` is an unauthenticated loopback transport. Do **not** expose ModelCanon `--http` beyond localhost without placing a reverse proxy enforcing TLS and authentication (e.g., mTLS, OAuth2, or bearer token validation) in front of it.
 
 ## Supply-Chain Posture & Dependency Disposition
 
