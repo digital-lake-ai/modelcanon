@@ -1,0 +1,32 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.4",
+  "timestamp": "2026-11-30T05:59:59.708Z",
+  "issue": {
+    "id": 3,
+    "title": "feat(transport): add Streamable HTTP transport alongside stdio",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T6",
+    "title": "Apply LiteLLM date retirement, DeepSeek preservation, and HTML parser removal",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/enrichers/litellm.ts",
+        "src/providers/deepseek.ts",
+        "tests/ingest.test.ts",
+        "tests/providers.test.ts"
+      ],
+      "forbiddenFiles": [],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npm run build && npm test",
+      "assignee": "gemini/4-hydrogen (antigravity)"
+    },
+    "durationSec": 3
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
