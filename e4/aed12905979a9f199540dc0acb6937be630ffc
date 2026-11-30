@@ -1,0 +1,32 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.4",
+  "timestamp": "2026-11-30T05:56:31.518Z",
+  "issue": {
+    "id": 3,
+    "title": "feat(transport): add Streamable HTTP transport alongside stdio",
+    "tier": "tier-1"
+  },
+  "subtask": {
+    "id": "T3",
+    "title": "Add stateless Streamable HTTP MCP server with Host/Origin protection",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/mcp/http.ts",
+        "src/mcp/server.ts",
+        "src/index.ts",
+        "tests/http-server.test.ts"
+      ],
+      "forbiddenFiles": [],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npm run build && npm test",
+      "assignee": "gemini/4-hydrogen (antigravity)"
+    },
+    "durationSec": 86
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
