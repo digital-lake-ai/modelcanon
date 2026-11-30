@@ -17,8 +17,15 @@ export {
 export {
   type CreateServerOptions,
   createModelCanonServer,
+  DEFAULT_HTTP_HOST,
+  DEFAULT_HTTP_PORT,
+  type HttpServerHandle,
+  type HttpServerOptions,
+  MAX_HTTP_BODY_BYTES,
   MCP_SERVER_NAME,
   MCP_SERVER_VERSION,
+  startHttpMcpServer,
+  startHttpServer,
   startMcpServer,
 } from "./mcp/server.js";
 export { registerModelCanonTools } from "./mcp/tools.js";

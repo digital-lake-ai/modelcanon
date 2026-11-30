@@ -128,3 +128,13 @@ export async function startMcpServer(options: CreateServerOptions = {}): Promise
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
+
+export {
+  DEFAULT_HTTP_HOST,
+  DEFAULT_HTTP_PORT,
+  type HttpServerHandle,
+  type HttpServerOptions,
+  MAX_HTTP_BODY_BYTES,
+  startHttpMcpServer,
+  startHttpServer,
+} from "./http.js";
