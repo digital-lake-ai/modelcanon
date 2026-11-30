@@ -1,6 +1,6 @@
 {
   "name": "@digital-lake/modelcanon",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "mcpName": "io.github.digital-lake-ai/modelcanon",
   "description": "Deterministic MCP server for official AI model changelogs, deprecation tracking, and live API specifications across Gemini, Claude, OpenAI, DeepSeek, Kimi, xAI Grok, Z.ai GLM, and Alibaba Qwen on Linux, macOS, and Windows.",
   "type": "module",
@@ -16,6 +16,7 @@
     "test": "vitest run",
     "seed:build": "npm run build && node scripts/build-seed.mjs",
     "seed:check": "node scripts/build-seed.mjs --check",
+    "seed:verify-live": "npm run build && node scripts/build-seed.mjs --verify-live",
     "version:check": "node scripts/sync-version.mjs --check",
     "version:sync": "node scripts/sync-version.mjs",
     "publish:preflight": "node scripts/publish-release.mjs --preflight",

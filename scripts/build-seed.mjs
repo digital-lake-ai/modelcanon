@@ -1,10 +1,14 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SEED_PATH = resolve(ROOT_DIR, "data", "seed.json");
+
+function invariantError(kind, detail) {
+  return new Error(`[${kind}] Seed integrity failed: ${detail}`);
+}
 
 function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, auditModelId) {
   const todayIso = snapshot.generated_at.slice(0, 10);
@@ -13,7 +17,7 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
   for (const provider of requiredProviders) {
     const count = snapshot.models.filter((m) => m.provider === provider).length;
     if (count < 3) {
-      throw new Error(`Seed integrity failed: provider '${provider}' has only ${count} model(s).`);
+      throw invariantError("DRIFT", `provider '${provider}' has only ${count} model(s).`);
     }
   }
 
@@ -23,20 +27,21 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     const lowerId = id.toLowerCase();
     const prevProvider = seenCanonicalProviders.get(lowerId);
     if (prevProvider && prevProvider !== model.provider) {
-      throw new Error(
-        `Seed integrity failed: canonical_id '${id}' appears under both '${prevProvider}' and '${model.provider}'.`,
+      throw invariantError(
+        "DRIFT",
+        `canonical_id '${id}' appears under both '${prevProvider}' and '${model.provider}'.`,
       );
     }
     seenCanonicalProviders.set(lowerId, model.provider);
 
     if (model.provider === "xai" && !/^grok-/i.test(id)) {
-      throw new Error(`Seed integrity failed: non-Grok ID '${id}' leaked under provider 'xai'.`);
+      throw invariantError("DRIFT", `non-Grok ID '${id}' leaked under provider 'xai'.`);
     }
     if (model.provider === "zai" && !/^glm-/i.test(id)) {
-      throw new Error(`Seed integrity failed: non-GLM ID '${id}' leaked under provider 'zai'.`);
+      throw invariantError("DRIFT", `non-GLM ID '${id}' leaked under provider 'zai'.`);
     }
     if (model.provider === "qwen" && !/^(?:qwen|qwq)/i.test(id)) {
-      throw new Error(`Seed integrity failed: non-Qwen ID '${id}' leaked under provider 'qwen'.`);
+      throw invariantError("DRIFT", `non-Qwen ID '${id}' leaked under provider 'qwen'.`);
     }
 
     if (
@@ -44,15 +49,16 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       id.includes(":") ||
       !/[-0-9]/.test(id)
     ) {
-      throw new Error(`Seed integrity failed: invalid canonical_id '${id}'.`);
+      throw invariantError("DRIFT", `invalid canonical_id '${id}'.`);
     }
     if (
       model.status === "active" &&
       model.shutdown_date !== null &&
       model.shutdown_date <= todayIso
     ) {
-      throw new Error(
-        `Seed integrity failed: '${id}' has status='active' with past shutdown_date '${model.shutdown_date}'.`,
+      throw invariantError(
+        "DRIFT",
+        `'${id}' has status='active' with past shutdown_date '${model.shutdown_date}'.`,
       );
     }
   }
@@ -63,8 +69,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
 
   for (const evt of snapshot.events) {
     if (evt.published_at > todayIso) {
-      throw new Error(
-        `Seed integrity failed: event '${evt.id}' has future published_at '${evt.published_at}' (> ${todayIso}).`,
+      throw invariantError(
+        "DRIFT",
+        `event '${evt.id}' has future published_at '${evt.published_at}' (> ${todayIso}).`,
       );
     }
     if (evt.id.startsWith("evt_litellm_")) {
@@ -73,19 +80,19 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
           evt.title,
         )
       ) {
-        throw new Error(
-          `Seed integrity failed: third-party reseller event leaked into seed: '${evt.title}'.`,
+        throw invariantError(
+          "DRIFT",
+          `third-party reseller event leaked into seed: '${evt.title}'.`,
         );
       }
       if (evt.models_affected.length === 0) {
-        throw new Error(
-          `Seed integrity failed: LiteLLM event '${evt.id}' has empty models_affected.`,
-        );
+        throw invariantError("DRIFT", `LiteLLM event '${evt.id}' has empty models_affected.`);
       }
       for (const affected of evt.models_affected) {
         if (!catalogKeys.has(`${evt.provider}:${affected.toLowerCase()}`)) {
-          throw new Error(
-            `Seed integrity failed: LiteLLM event '${evt.id}' references non-catalog ID '${affected}'.`,
+          throw invariantError(
+            "DRIFT",
+            `LiteLLM event '${evt.id}' references non-catalog ID '${affected}'.`,
           );
         }
       }
@@ -94,26 +101,30 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
 
   const opus55 = snapshot.models.find((m) => m.canonical_id === "claude-opus-5-5");
   if (opus55?.context_window !== 1_000_000) {
-    throw new Error(
-      `Seed integrity failed: expected claude-opus-5-5 context_window=1000000, got ${opus55?.context_window ?? "missing"}.`,
+    throw invariantError(
+      "PINNED",
+      `expected claude-opus-5-5 context_window=1000000, got ${opus55?.context_window ?? "missing"}.`,
     );
   }
 
   const kimiK31 = snapshot.models.find((m) => m.canonical_id === "kimi-k3.1-pro");
   if (kimiK31?.status !== "active") {
-    throw new Error(
-      `Seed integrity failed: expected kimi-k3.1-pro status='active', got '${kimiK31?.status ?? "missing"}'.`,
+    throw invariantError(
+      "PINNED",
+      `expected kimi-k3.1-pro status='active', got '${kimiK31?.status ?? "missing"}'.`,
     );
   }
 
   const deepseekChat = snapshot.models.find((m) => m.canonical_id === "deepseek-chat");
   if (deepseekChat && deepseekChat.status === "active" && deepseekChat.shutdown_date !== null) {
-    throw new Error("Seed integrity failed: deepseek-chat cannot be active with a shutdown_date.");
+    throw invariantError("PINNED", "deepseek-chat cannot be active with a shutdown_date.");
   }
 
   const deprecatedCount = snapshot.models.filter((m) => m.status === "deprecated").length;
+  const retiredCount = snapshot.models.filter((m) => m.status === "retired").length;
+  const activeCount = snapshot.models.filter((m) => m.status === "active").length;
   if (deprecatedCount === 0) {
-    throw new Error("Seed integrity failed: expected at least 1 deprecated model entry.");
+    throw invariantError("DRIFT", "expected at least 1 deprecated model entry.");
   }
 
   const snapNow = new Date(snapshot.generated_at);
@@ -125,8 +136,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     const topId = listActiveModels(snapshot, { provider, limit: 1 }, snapNow).models[0]
       ?.canonical_id;
     if (topId !== expectedTop) {
-      throw new Error(
-        `Seed integrity failed: expected top '${provider}' model '${expectedTop}', got '${topId ?? "missing"}'.`,
+      throw invariantError(
+        "PINNED",
+        `expected top '${provider}' model '${expectedTop}', got '${topId ?? "missing"}'.`,
       );
     }
   }
@@ -136,24 +148,24 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     (m) => m.provider === "qwen" && m.official_url === qwenModelsUrl,
   );
   if (qwenPrimaryModels.length < 15) {
-    throw new Error(
-      `Seed integrity failed: expected >= 15 Qwen models with models.md URL, got ${qwenPrimaryModels.length}.`,
+    throw invariantError(
+      "DRIFT",
+      `expected >= 15 Qwen models with models.md URL, got ${qwenPrimaryModels.length}.`,
     );
   }
   const qwenPrimaryIds = new Set(qwenPrimaryModels.map((m) => m.canonical_id));
   for (const requiredQwenId of ["qwen4-max", "qwen3.8-flash", "qwen3.7-plus"]) {
     if (!qwenPrimaryIds.has(requiredQwenId)) {
-      throw new Error(
-        `Seed integrity failed: missing required Qwen models.md entry '${requiredQwenId}'.`,
-      );
+      throw invariantError("PINNED", `missing required Qwen models.md entry '${requiredQwenId}'.`);
     }
   }
   const qwenNewEvents = snapshot.events.filter(
     (evt) => evt.id.startsWith("evt_qwen_") && evt.category === "new_model",
   );
   if (qwenNewEvents.length < 1 || qwenNewEvents.length > 15) {
-    throw new Error(
-      `Seed integrity failed: expected 1..15 evt_qwen_* new_model events, got ${qwenNewEvents.length}.`,
+    throw invariantError(
+      "DRIFT",
+      `expected 1..15 evt_qwen_* new_model events, got ${qwenNewEvents.length}.`,
     );
   }
 
@@ -161,13 +173,15 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
   for (const evt of snapshot.events) {
     if (evt.id.includes("_dep_")) {
       if (evt.published_at === todayIso && evt.effective_date && evt.effective_date > todayIso) {
-        throw new Error(
-          `Seed integrity failed: deprecation event '${evt.id}' stamped todayIso (${todayIso}) for future effective_date '${evt.effective_date}'.`,
+        throw invariantError(
+          "DRIFT",
+          `deprecation event '${evt.id}' stamped todayIso (${todayIso}) for future effective_date '${evt.effective_date}'.`,
         );
       }
       if (evt.effective_date && evt.published_at > evt.effective_date) {
-        throw new Error(
-          `Seed integrity failed: deprecation event '${evt.id}' has published_at '${evt.published_at}' > effective_date '${evt.effective_date}'.`,
+        throw invariantError(
+          "DRIFT",
+          `deprecation event '${evt.id}' has published_at '${evt.published_at}' > effective_date '${evt.effective_date}'.`,
         );
       }
     }
@@ -177,8 +191,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       evt.models_affected.length === 0 &&
       !evt.id.startsWith("evt_litellm_")
     ) {
-      throw new Error(
-        `Seed integrity failed: non-LiteLLM new_model event '${evt.id}' has empty models_affected.`,
+      throw invariantError(
+        "DRIFT",
+        `non-LiteLLM new_model event '${evt.id}' has empty models_affected.`,
       );
     }
 
@@ -186,29 +201,30 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       (evt.category === "new_model" || evt.category === "pricing") &&
       /\b(?:deprecat|retir|sunset|discontinu)\w*|\bshut\s?down\b/i.test(evt.title)
     ) {
-      throw new Error(
-        `Seed integrity failed: event '${evt.id}' (${evt.category}) contains deprecation verb in title: '${evt.title}'.`,
+      throw invariantError(
+        "DRIFT",
+        `event '${evt.id}' (${evt.category}) contains deprecation verb in title: '${evt.title}'.`,
       );
     }
 
     if (evt.category === "pricing" && /\bgenerally available\b|\(ga\)/i.test(evt.title)) {
-      throw new Error(
-        `Seed integrity failed: pricing event '${evt.id}' has GA launch title: '${evt.title}'.`,
+      throw invariantError(
+        "DRIFT",
+        `pricing event '${evt.id}' has GA launch title: '${evt.title}'.`,
       );
     }
 
     if (evt.id.startsWith("evt_litellm_")) {
       if (/\b(?:deprecation\s+date\s+removed|removed\s+deprecation\s+date)\b/i.test(evt.title)) {
-        throw new Error(
-          `Seed integrity failed: LiteLLM removal notice leaked into seed: '${evt.title}'.`,
-        );
+        throw invariantError("DRIFT", `LiteLLM removal notice leaked into seed: '${evt.title}'.`);
       }
       if (evt.effective_date) {
         const pubMs = Date.parse(`${evt.published_at}T00:00:00Z`);
         const effMs = Date.parse(`${evt.effective_date}T00:00:00Z`);
         if (Number.isFinite(pubMs) && Number.isFinite(effMs) && pubMs - effMs > 30 * 86_400_000) {
-          throw new Error(
-            `Seed integrity failed: LiteLLM backfill event '${evt.id}' is > 30d retrospective.`,
+          throw invariantError(
+            "DRIFT",
+            `LiteLLM backfill event '${evt.id}' is > 30d retrospective.`,
           );
         }
       }
@@ -223,8 +239,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       model.shutdown_date === null &&
       /deprecat/i.test(model.official_url)
     ) {
-      throw new Error(
-        `Seed integrity failed: active model '${model.provider}:${model.canonical_id}' still points to deprecation URL '${model.official_url}'.`,
+      throw invariantError(
+        "DRIFT",
+        `active model '${model.provider}:${model.canonical_id}' still points to deprecation URL '${model.official_url}'.`,
       );
     }
   }
@@ -238,8 +255,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
   for (const [query, expectedCanon, expectedStrategy] of normChecks) {
     const res = auditModelId(snapshot, query, snapNow);
     if (res.canonical_id !== expectedCanon || res.match_strategy !== expectedStrategy) {
-      throw new Error(
-        `Seed integrity failed: auditModelId('${query}') expected (${expectedCanon}, ${expectedStrategy}), got (${res.canonical_id}, ${res.match_strategy}).`,
+      throw invariantError(
+        "PINNED",
+        `auditModelId('${query}') expected (${expectedCanon}, ${expectedStrategy}), got (${res.canonical_id}, ${res.match_strategy}).`,
       );
     }
   }
@@ -250,8 +268,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       m.provider === "deepseek" && m.status === "active" && m.official_url.includes("/updates"),
   );
   if (badActiveDeepSeek) {
-    throw new Error(
-      `Seed integrity failed: active DeepSeek model '${badActiveDeepSeek.canonical_id}' still uses /updates URL.`,
+    throw invariantError(
+      "DRIFT",
+      `active DeepSeek model '${badActiveDeepSeek.canonical_id}' still uses /updates URL.`,
     );
   }
   const dsTopTwo = listActiveModels(
@@ -260,8 +279,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     snapNow,
   ).models.map((m) => m.canonical_id);
   if (dsTopTwo[0] !== "deepseek-v4-pro" || dsTopTwo[1] !== "deepseek-flash") {
-    throw new Error(
-      `Seed integrity failed: expected top 2 DeepSeek models [deepseek-v4-pro, deepseek-flash], got ${JSON.stringify(dsTopTwo)}.`,
+    throw invariantError(
+      "PINNED",
+      `expected top 2 DeepSeek models [deepseek-v4-pro, deepseek-flash], got ${JSON.stringify(dsTopTwo)}.`,
     );
   }
   for (const requiredDsId of ["deepseek-v4-pro", "deepseek-flash"]) {
@@ -269,8 +289,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       (m) => m.provider === "deepseek" && m.canonical_id === requiredDsId,
     );
     if (rec?.status !== "active" || !rec.context_window || !rec.pricing_per_1m) {
-      throw new Error(
-        `Seed integrity failed: '${requiredDsId}' must be active with non-null context_window and pricing_per_1m.`,
+      throw invariantError(
+        "PINNED",
+        `'${requiredDsId}' must be active with non-null context_window and pricing_per_1m.`,
       );
     }
   }
@@ -282,54 +303,133 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     dsLegacyFlash.status === "active" ||
     dsLegacyFlash.replacement_id !== "deepseek-flash"
   ) {
-    throw new Error(
-      `Seed integrity failed: deepseek-v4-flash must be non-active with replacement_id='deepseek-flash'.`,
+    throw invariantError(
+      "PINNED",
+      `deepseek-v4-flash must be non-active with replacement_id='deepseek-flash'.`,
     );
   }
 
-  return deprecatedCount;
+  return {
+    totalModels: snapshot.models.length,
+    activeCount,
+    deprecatedCount,
+    retiredCount,
+    totalEvents: snapshot.events.length,
+  };
+}
+
+async function buildValidatedSnapshot({
+  CatalogSnapshotSchema,
+  PROVIDER_IDS,
+  auditModelId,
+  ingestFullCatalog,
+  listActiveModels,
+  retries = 0,
+}) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const { snapshot } = await ingestFullCatalog();
+      const bundledModels = snapshot.models.map((m) => ({
+        ...m,
+        source_origin: "bundled_seed",
+      }));
+
+      const validated = CatalogSnapshotSchema.parse({
+        ...snapshot,
+        stale: false,
+        models: bundledModels,
+      });
+
+      const counts = assertSnapshotIntegrity(
+        validated,
+        PROVIDER_IDS,
+        listActiveModels,
+        auditModelId,
+      );
+      return { validated, counts };
+    } catch (error) {
+      lastError = error;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+  throw lastError;
+}
+
+function appendGithubSummary(markdown) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  appendFileSync(summaryPath, `${markdown}\n`, "utf8");
 }
 
 async function main() {
   const args = process.argv.slice(2);
   const checkOnly = args.includes("--check");
+  const verifyLive = args.includes("--verify-live");
+
+  if (checkOnly && verifyLive) {
+    throw new Error("--check and --verify-live cannot be used together.");
+  }
+
   const { CatalogSnapshotSchema, PROVIDER_IDS, auditModelId, ingestFullCatalog, listActiveModels } =
     await import("../dist/index.js");
 
   if (checkOnly) {
     const raw = readFileSync(SEED_PATH, "utf8");
     const snapshot = CatalogSnapshotSchema.parse(JSON.parse(raw));
-    const deprecatedCount = assertSnapshotIntegrity(
-      snapshot,
-      PROVIDER_IDS,
-      listActiveModels,
-      auditModelId,
-    );
+    const counts = assertSnapshotIntegrity(snapshot, PROVIDER_IDS, listActiveModels, auditModelId);
 
     process.stdout.write(
-      `[OK] Seed verified: ${snapshot.models.length} models (${deprecatedCount} deprecated), ${snapshot.events.length} events.\n`,
+      `[OK] Seed verified: ${counts.totalModels} models (${counts.deprecatedCount} deprecated, ${counts.retiredCount} retired), ${counts.totalEvents} events.\n`,
     );
     return;
   }
 
-  const { snapshot } = await ingestFullCatalog();
-  const bundledModels = snapshot.models.map((m) => ({
-    ...m,
-    source_origin: "bundled_seed",
-  }));
+  if (verifyLive) {
+    try {
+      const { counts } = await buildValidatedSnapshot({
+        CatalogSnapshotSchema,
+        PROVIDER_IDS,
+        auditModelId,
+        ingestFullCatalog,
+        listActiveModels,
+        retries: 1,
+      });
+      const line = `[PASS] Live seed verified: ${counts.totalModels} models (${counts.activeCount} active, ${counts.deprecatedCount} deprecated, ${counts.retiredCount} retired), ${counts.totalEvents} events.`;
+      process.stdout.write(`${line}\n`);
+      appendGithubSummary(
+        [
+          "## ModelCanon Live Seed Verification",
+          "",
+          "| Status | Total Models | Active | Deprecated | Retired | Events |",
+          "| :--- | ---: | ---: | ---: | ---: | ---: |",
+          `| PASS | ${counts.totalModels} | ${counts.activeCount} | ${counts.deprecatedCount} | ${counts.retiredCount} | ${counts.totalEvents} |`,
+        ].join("\n"),
+      );
+      return;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      appendGithubSummary(
+        `## ModelCanon Live Seed Verification\n\n- **Status:** FAIL\n- **Reason:** \`${msg}\``,
+      );
+      throw error;
+    }
+  }
 
-  const validated = CatalogSnapshotSchema.parse({
-    ...snapshot,
-    stale: false,
-    models: bundledModels,
+  const { validated, counts } = await buildValidatedSnapshot({
+    CatalogSnapshotSchema,
+    PROVIDER_IDS,
+    auditModelId,
+    ingestFullCatalog,
+    listActiveModels,
   });
-
-  assertSnapshotIntegrity(validated, PROVIDER_IDS, listActiveModels, auditModelId);
 
   mkdirSync(dirname(SEED_PATH), { recursive: true });
   writeFileSync(SEED_PATH, JSON.stringify(validated), "utf8");
   process.stdout.write(
-    `[OK] Generated data/seed.json (${validated.models.length} models, ${validated.events.length} events).\n`,
+    `[OK] Generated data/seed.json (${counts.totalModels} models, ${counts.deprecatedCount} deprecated, ${counts.retiredCount} retired, ${counts.totalEvents} events).\n`,
   );
 }
 

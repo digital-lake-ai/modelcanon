@@ -1,9 +1,9 @@
 # ModelCanon — Official AI Model Changelog, Deprecation & API Spec MCP Server
 
-> Deterministic, cross-platform MCP server (v0.2.1) for official AI model changelogs, deprecation tracking, and live API specifications across Google Gemini, Anthropic Claude, OpenAI, DeepSeek, Moonshot Kimi, xAI Grok, Z.ai GLM, and Alibaba Qwen on Linux, macOS, and Windows.
+> Deterministic, cross-platform MCP server (v0.3.0) for official AI model changelogs, deprecation tracking, and live API specifications across Google Gemini, Anthropic Claude, OpenAI, DeepSeek, Moonshot Kimi, xAI Grok, Z.ai GLM, and Alibaba Qwen on Linux, macOS, and Windows.
 
 ## Packages & Supported Platforms
-- npm: `@digital-lake/modelcanon` (`npx -y @digital-lake/modelcanon`)
+- npm: `@digital-lake/modelcanon` (`npx -y @digital-lake/modelcanon` for `stdio`; `--http [--host <host>] [--port <port>]` for optional stateless Streamable HTTP on `POST /mcp` and `GET /healthz`)
 - PyPI: `modelcanon-mcp` (`uvx modelcanon-mcp` / `pip install modelcanon-mcp`)
 - MCP Registry ID: `io.github.digital-lake-ai/modelcanon`
 - Supported Operating Systems: Linux (`linux`), macOS (`darwin`), and Windows (`win32`) — Node.js >= 20 & Python >= 3.10

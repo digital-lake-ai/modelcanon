@@ -31,3 +31,4 @@ docs/historial_previo/
 *.local
 .vscode/
 .idea/
+.lognexus/**/*.jsonl

@@ -7,7 +7,7 @@ import { CatalogCacheStore } from "../store/cache.js";
 import { registerModelCanonTools, type SnapshotProviderFn } from "./tools.js";
 
 export const MCP_SERVER_NAME = "modelcanon";
-export const MCP_SERVER_VERSION = "0.2.1";
+export const MCP_SERVER_VERSION = "0.3.0";
 
 export interface CreateServerOptions {
   cacheStore?: CatalogCacheStore;
@@ -128,3 +128,13 @@ export async function startMcpServer(options: CreateServerOptions = {}): Promise
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
+
+export {
+  DEFAULT_HTTP_HOST,
+  DEFAULT_HTTP_PORT,
+  type HttpServerHandle,
+  type HttpServerOptions,
+  MAX_HTTP_BODY_BYTES,
+  startHttpMcpServer,
+  startHttpServer,
+} from "./http.js";

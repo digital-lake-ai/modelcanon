@@ -37,6 +37,7 @@ export function parseLiteLlmPriceMap(
   verifiedAt: string = new Date().toISOString(),
 ): ModelRecord[] {
   const parsed = JSON.parse(rawJson) as Record<string, LiteLlmRawModel>;
+  const todayIso = verifiedAt.slice(0, 10);
   const records: ModelRecord[] = [];
 
   for (const [rawKey, entry] of Object.entries(parsed)) {
@@ -74,14 +75,23 @@ export function parseLiteLlmPriceMap(
       typeof entry.deprecation_date === "string" && entry.deprecation_date.trim() !== ""
         ? entry.deprecation_date.trim()
         : null;
+    const isIsoDeprecationDate =
+      deprecationDate !== null && /^\d{4}-\d{2}-\d{2}$/.test(deprecationDate);
+    const status =
+      deprecationDate === null
+        ? "active"
+        : isIsoDeprecationDate && deprecationDate <= todayIso
+          ? "retired"
+          : "deprecated";
+    const shutdownDate = isIsoDeprecationDate ? deprecationDate : null;
 
     records.push({
       canonical_id: canonicalId,
       aliases,
       provider,
-      status: deprecationDate ? "deprecated" : "active",
+      status,
       deprecation_date: deprecationDate,
-      shutdown_date: deprecationDate,
+      shutdown_date: shutdownDate,
       replacement_id: null,
       context_window: contextWindow,
       max_output_tokens: maxOutput,

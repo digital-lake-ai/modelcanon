@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseLiteLlmChangelogRss } from "../src/enrichers/litellm.js";
 import { parseClaudeDeprecations } from "../src/providers/claude.js";
-import { parseDeepSeekDocs, parseDeepSeekUpdatesHtml } from "../src/providers/deepseek.js";
+import { parseDeepSeekDocs } from "../src/providers/deepseek.js";
 import { parseGeminiDeprecations } from "../src/providers/gemini.js";
 import { parseKimiDocs } from "../src/providers/kimi.js";
 import { parseOpenAiDeprecations } from "../src/providers/openai.js";
@@ -95,13 +95,6 @@ describe("Provider registry and 5 official adapters", () => {
     expect(gpt41?.shutdown_date).toBe("2027-01-14");
     expect(gpt41?.replacement_id).toBe("gpt-6-luna");
 
-    const deepseek = parseDeepSeekUpdatesHtml(
-      fixture("deepseek-updates.sample.html"),
-      "2026-11-26T08:00:00Z",
-    );
-    expect(deepseek.events[0]?.published_at).toBe("2026-11-13");
-    expect(deepseek.models[0]?.canonical_id).toBe("deepseek-flash");
-
     const dsDocs = parseDeepSeekDocs(
       fixture("deepseek-pricing.sample.md"),
       fixture("deepseek-updates.sample.md"),
@@ -138,24 +131,21 @@ describe("Provider registry and 5 official adapters", () => {
       "Legacy Name Retirement",
     ]);
 
-    const sanitizedDeepseek = parseDeepSeekUpdatesHtml(
-      "<article><p>Date: 2026-11-13</p><h2>Safe title</h2><script>alert(1)</script><p>The deepseek-v4-pro model replaces legacy models. The two legacy API model names, deepseek-chat and deepseek-reasoner, will be discontinued in three months (2026-07-24).</p></article>",
+    const dsPreserved = parseDeepSeekDocs(
+      fixture("deepseek-pricing.sample.md"),
+      [
+        "## Date: 2026-09-15",
+        "### Flash Migration Schedule",
+        "Legacy endpoint `deepseek-v4-flash` will be deprecated with shutdown scheduled for 2026-12-30.",
+      ].join("\n"),
       "2026-11-26T08:00:00Z",
     );
-    expect(
-      sanitizedDeepseek.models.find((m) => m.canonical_id === "deepseek-v4-pro")?.authority,
-    ).toBe("mention");
-    const dsChat = sanitizedDeepseek.models.find((m) => m.canonical_id === "deepseek-chat");
-    expect(dsChat?.authority).toBe("explicit");
-    expect(dsChat?.status).toBe("retired");
-    expect(dsChat?.shutdown_date).toBe("2026-07-24");
-
-    const sanitizedEntityDeepseek = parseDeepSeekUpdatesHtml(
-      "<article><p>Date: 2026-11-13</p><h2>Safe title</h2><script>alert(1)</script><p>The deepseek-flash model supports &amp;lt;tag&amp;gt; cleanly in API.</p></article>",
-      "2026-11-26T08:00:00Z",
-    );
-    expect(sanitizedEntityDeepseek.events[0]?.agent_summary).not.toContain("alert(1)");
-    expect(sanitizedEntityDeepseek.events[0]?.agent_summary).toContain("&lt;tag&gt;");
+    expect(dsPreserved.models.find((m) => m.canonical_id === "deepseek-v4-flash")).toMatchObject({
+      status: "deprecated",
+      shutdown_date: "2026-12-30",
+      replacement_id: "deepseek-flash",
+      official_url: "https://api-docs.deepseek.com/quick_start/pricing.md",
+    });
 
     const kimi = parseKimiDocs(
       "- [Kimi K3.1 Pro](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart.md): Kimi K3.1 Pro (`kimi-k3.1-pro`) with 1M context.\n- [Kimi API Docs](https://platform.kimi.ai/docs/guide/kimi-api.md): Guide.",
@@ -270,9 +260,6 @@ describe("Provider registry and 5 official adapters", () => {
       ) {
         return new Response(fixture("deepseek-updates.sample.md"), { status: 200 });
       }
-      if (parsedUrl.hostname === "api-docs.deepseek.com" && parsedUrl.pathname === "/updates") {
-        return new Response(fixture("deepseek-updates.sample.html"), { status: 200 });
-      }
       if (
         parsedUrl.hostname === "www.alibabacloud.com" &&
         parsedUrl.pathname.endsWith("/newly-released-models.md")
@@ -335,7 +322,7 @@ describe("Provider registry and 5 official adapters", () => {
       },
     });
     const moonshot = kimiFallback.snapshot.models.find((m) => m.canonical_id === "moonshot-v1-8k");
-    expect(moonshot?.status).toBe("deprecated");
+    expect(moonshot?.status).toBe("retired");
     expect(moonshot?.shutdown_date).toBe("2026-08-31");
     expect(moonshot?.official_url).toContain("litellm");
     expect(moonshot?.source_origin).toBe("catalog_only");
