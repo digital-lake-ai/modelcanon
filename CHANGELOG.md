@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-30
+
+### Added
+- **Stateless Streamable HTTP MCP Transport (`T3`, `T4`, `#3`):** Added `src/mcp/http.ts` (`startHttpMcpServer` and `startHttpServer` alias) powered by `node:http` and `@modelcontextprotocol/sdk/server/streamableHttp.js` (`enableJsonResponse: true`, `64 KiB` request limit, shared process-wide `CatalogCacheStore` preserving `inFlightRefresh` deduplication and failure cooldown), exposed `POST /mcp` (`405 Allow: POST` on other methods) and offline `GET` / `HEAD /healthz` (`404` elsewhere), wired `--http`, `--host`, `--port`, `MODELCANON_HOST`, `MODELCANON_PORT`, and `MODELCANON_ALLOWED_HOSTS` (with fail-closed non-loopback startup and strict URL-based `Host` / `Origin` checks), while keeping `stdio` as the default transport across CLI, `Dockerfile`, and `server.json`.
+- **Weekly Live Seed Verification (`T5`, `#5`):** Refactored `scripts/build-seed.mjs` around shared `buildValidatedSnapshot()`, tagged integrity checks as `[PINNED]` or `[DRIFT]`, added `--verify-live` (zero disk writes, one automatic retry, and GitHub Actions step summaries) alongside `npm run seed:verify-live`, and created `.github/workflows/seed-verify.yml` (`contents: read`, weekly Monday cron `23 6 * * 1`, and `workflow_dispatch`).
+
+### Changed
+- **LiteLLM Date-Based Retirement & DeepSeek Metadata Preservation (`T2`, `T6`):** Updated `parseLiteLlmPriceMap()` to classify ISO `deprecation_date <= verifiedAt.slice(0, 10)` directly as `retired` (`54` bundled seed records updated with unchanged MCP tool output) and clear non-ISO `shutdown_date` to `null`; updated DeepSeek `updates.md` dated deprecation upserts to preserve `aliases`, `replacement_id`, `api_constraints`, and existing non-active `official_url`.
+- **Governance, Security Docs & 12-Surface Release Sync (`T1`, `T4`, `T7`):** Refreshed LogNexus `1.6.4` multi-model Token Shield rules in a standalone commit, documented unauthenticated loopback HTTP boundaries and `0.3.x` / `0.2.x` support in `SECURITY.md` and `README.md`, rebuilt `data/seed.json`, and synchronized `CACHE_PACKAGE_VERSION` plus all `12` package surfaces to `0.3.0` with zero modifications to `src/mcp/tools.ts`, `src/schema/models.ts`, or `dependencies`.
+
+### Removed
+- **Legacy DeepSeek HTML Parser (`T2`, `T6`):** Deleted unreferenced internal `parseDeepSeekUpdatesHtml` (`DEEPSEEK_UPDATES_URL`) from `src/providers/deepseek.ts` along with `tests/fixtures/deepseek-updates.sample.html` and legacy HTML parser tests.
+
 ## [0.2.1] - 2026-11-29
 
 ### Fixed
