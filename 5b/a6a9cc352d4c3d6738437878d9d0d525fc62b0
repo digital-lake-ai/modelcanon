@@ -1,0 +1,33 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.4",
+  "timestamp": "2026-11-30T05:53:18.558Z",
+  "issue": {
+    "id": 3,
+    "title": "feat(transport): add Streamable HTTP transport alongside stdio",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T1",
+    "title": "Refresh LogNexus 1.6.4 multi-model token shield rules",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        ".aiexclude",
+        ".claude/settings.json",
+        ".cursorignore",
+        ".geminiignore",
+        ".gitignore"
+      ],
+      "forbiddenFiles": [],
+      "decisionBudget": "none",
+      "verificationCmd": "git diff --cached --name-only",
+      "assignee": "gemini/4-hydrogen (antigravity)"
+    },
+    "durationSec": 3
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
