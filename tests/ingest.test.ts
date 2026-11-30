@@ -248,6 +248,28 @@ describe("HTTP fetcher, atomic cache, and catalog enrichers", () => {
       "zai:glm-5.3",
     ]);
 
+    const datedLt = parseLiteLlmPriceMap(
+      JSON.stringify({
+        "gpt-3.5-turbo-0125": { litellm_provider: "openai", deprecation_date: "2026-11-20" },
+        "gpt-4-turbo": { litellm_provider: "openai", deprecation_date: "2026-12-15" },
+        "gpt-4-tbd": { litellm_provider: "openai", deprecation_date: "TBD" },
+      }),
+      "2026-11-26T08:00:00Z",
+    );
+    expect(datedLt.find((m) => m.canonical_id === "gpt-3.5-turbo-0125")).toMatchObject({
+      status: "retired",
+      shutdown_date: "2026-11-20",
+    });
+    expect(datedLt.find((m) => m.canonical_id === "gpt-4-turbo")).toMatchObject({
+      status: "deprecated",
+      shutdown_date: "2026-12-15",
+    });
+    expect(datedLt.find((m) => m.canonical_id === "gpt-4-tbd")).toMatchObject({
+      status: "deprecated",
+      deprecation_date: "TBD",
+      shutdown_date: null,
+    });
+
     const newProvidersRss = parseLiteLlmChangelogRss(
       [
         "<rss><channel>",
