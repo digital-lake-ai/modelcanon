@@ -1,0 +1,32 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.4",
+  "timestamp": "2026-11-30T05:59:42.293Z",
+  "issue": {
+    "id": 3,
+    "title": "feat(transport): add Streamable HTTP transport alongside stdio",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T5",
+    "title": "Add --verify-live seed check and weekly GitHub Actions workflow",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "scripts/build-seed.mjs",
+        "package.json",
+        ".github/workflows/seed-verify.yml",
+        "tests/packaging.test.ts"
+      ],
+      "forbiddenFiles": [],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npm test && npm run seed:verify-live",
+      "assignee": "gemini/4-hydrogen (antigravity)"
+    },
+    "durationSec": 89
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
