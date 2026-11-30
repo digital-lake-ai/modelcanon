@@ -16,6 +16,7 @@
     "test": "vitest run",
     "seed:build": "npm run build && node scripts/build-seed.mjs",
     "seed:check": "node scripts/build-seed.mjs --check",
+    "seed:verify-live": "npm run build && node scripts/build-seed.mjs --verify-live",
     "version:check": "node scripts/sync-version.mjs --check",
     "version:sync": "node scripts/sync-version.mjs",
     "publish:preflight": "node scripts/publish-release.mjs --preflight",

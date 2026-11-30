@@ -125,10 +125,15 @@ describe("Multiplatform packaging, version parity, and registry manifests", () =
       ".github/workflows/ci.yml",
       ".github/workflows/codeql.yml",
       ".github/workflows/release.yml",
+      ".github/workflows/seed-verify.yml",
     ]) {
       const yml = readFileSync(resolve(ROOT, wf), "utf8");
       expect(yml, `${wf} must declare permissions`).toContain("permissions:");
     }
+
+    const seedVerifyYml = readFileSync(resolve(ROOT, ".github/workflows/seed-verify.yml"), "utf8");
+    expect(seedVerifyYml).not.toMatch(/:\s*write\b/);
+    expect(seedVerifyYml).toContain("seed:verify-live");
 
     for (const relPath of tracked.filter(
       (f) => f.startsWith("src/") || f.startsWith("scripts/") || f.startsWith("python/"),
