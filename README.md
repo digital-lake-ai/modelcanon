@@ -138,9 +138,9 @@ Example `audit_model_id({ "model_id": "claude-sonnet-4-5" })`:
   "queried_id": "claude-sonnet-4-5",
   "canonical_id": "claude-sonnet-4-5-20250929",
   "provider": "claude",
-  "status": "deprecated",
+  "status": "retired",
   "match_strategy": "exact",
-  "days_until_shutdown": 4,
+  "days_until_shutdown": -2,
   "deprecation_date": "2026-09-30",
   "shutdown_date": "2026-11-30",
   "replacement_id": "claude-sonnet-5-5",
@@ -151,7 +151,7 @@ Example `audit_model_id({ "model_id": "claude-sonnet-4-5" })`:
   "official_url": "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
   "source_origin": "bundled_seed",
   "stale": true,
-  "last_verified_at": "2026-11-26T08:00:00.000Z"
+  "last_verified_at": "2026-12-02T00:00:00.000Z"
 }
 ```
 
