@@ -1,0 +1,31 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.4",
+  "timestamp": "2026-12-02T00:29:42.593Z",
+  "issue": {
+    "id": 29,
+    "title": "fix(security,catalog): remediate cross-spawn lockfile advisory, tighten changelog classification, and ship v0.3.1",
+    "tier": "tier-1"
+  },
+  "subtask": {
+    "id": "T2",
+    "title": "Harden model ID boundaries, event classification tiers, and OpenAI day headings",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/registry/providers.ts",
+        "scripts/build-seed.mjs",
+        "tests/providers.test.ts"
+      ],
+      "forbiddenFiles": [],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npm run build && npm test && npm run seed:verify-live",
+      "assignee": "gemini/4-hydrogen (antigravity)"
+    },
+    "durationSec": 100
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
