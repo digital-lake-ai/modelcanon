@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-02
+
+### Security
+- **Transitive Lockfile Pin (`T1`, `GHSA-ghv9-86vm-4v8m`):** Upgraded `cross-spawn` from `7.0.6` to `7.1.2` in `package-lock.json` (`0` vulnerabilities in both `npm audit` and `npm audit --omit=dev`), hardening the repository, CI workflows, and `Dockerfile` (`npm ci`) builds without modifying `package.json` dependencies or adding `overrides`. Published npm tarballs omit `package-lock.json`, fresh downstream `npx` installs already resolve `^7.0.5` to `7.1.2`, and ModelCanon server runtime code never loads `cross-spawn`.
+
+### Fixed
+- **Model ID Boundary Guards (`T2`):** Replaced leading `\b` in `extractModelIds()` with `(?<![a-z0-9._:-])` and excluded dashed ISO `claude-.*-YYYY-MM-DD` and `claude-code-<date>` header tokens, eliminating false-positive beta header extraction (`experimental-claude-tag-2026-10-21`) while preserving slash vendor prefixes.
+- **Tiered Changelog Classification (`T2`):** Prioritized deprecation headlines ahead of footer body breaking phrasing, handled `"We've removed fast mode"` and `"no longer support*"` / `"no longer accept*"` at `warning` severity (while keeping GA launch notes in `new_model`), checked `"does not support"` constraints after release signals, recognized `$X input` / `output` rate cards as `pricing`, and removed the false `v1/responses` critical breaking trigger.
+- **Inherited Month-Year Subheadings (`T2`):** Propagated active `## <Month>, <Year>` years into `### <Mon> <Day>` subheadings across `extractDatedChangelogEvents()` and `extractEditorialDeprecationDates()`, resolving exact OpenAI publication dates (`2026-11-24`, `2026-10-30`, `2026-09-29`) and adding `[DRIFT]` invariants in `scripts/build-seed.mjs`.
+
+### Changed
+- **December Seed Refresh & 12-Surface Version Sync (`T3`):** Updated the retired `claude-sonnet-4-5` example in `README.md`, rebuilt `data/seed.json` (`510` models: `303` active including `+5` Qwen entries, `108` deprecated including `gpt-realtime-2` / `gpt-live-1`, `99` retired across Dec 1 shutdowns; `205` events), and synchronized all `12` package surfaces and `CACHE_PACKAGE_VERSION` to `0.3.1`.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

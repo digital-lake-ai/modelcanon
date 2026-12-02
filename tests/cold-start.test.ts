@@ -19,7 +19,7 @@ describe("Cold-start offline fallback via bundled data/seed.json", () => {
     const server = createModelCanonServer({
       cacheStore,
       fetchImpl: failingFetch,
-      now: () => new Date("2026-11-26T08:00:00Z"),
+      now: () => new Date("2026-12-02T00:00:00Z"),
     });
 
     const client = new Client({ name: "cold-start-test", version: "0.1.0" });
@@ -46,9 +46,18 @@ describe("Cold-start offline fallback via bundled data/seed.json", () => {
         arguments: { model_id: "claude-sonnet-4-5" },
       });
       const sonnetPayload = sonnetRes.structuredContent as Record<string, unknown>;
-      expect(sonnetPayload.status).toBe("deprecated");
+      expect(sonnetPayload.status).toBe("retired");
       expect(sonnetPayload.shutdown_date).toBe("2026-11-30");
       expect(sonnetPayload.replacement_id).toBe("claude-sonnet-5-5");
+
+      const opusDepRes = await client.callTool({
+        name: "audit_model_id",
+        arguments: { model_id: "claude-opus-4-5" },
+      });
+      const opusDepPayload = opusDepRes.structuredContent as Record<string, unknown>;
+      expect(opusDepPayload.status).toBe("deprecated");
+      expect(opusDepPayload.shutdown_date).toBe("2027-01-22");
+      expect(opusDepPayload.replacement_id).toBe("claude-opus-5-5");
     } finally {
       await client.close();
       await server.close();

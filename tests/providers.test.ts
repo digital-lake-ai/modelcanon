@@ -496,4 +496,76 @@ describe("Provider registry and 5 official adapters", () => {
       models_affected: ["qwen4-max-preview", "qwen4-max"],
     });
   });
+
+  it("enforces model ID boundary guards, tiered breaking/deprecation priority, pricing signals, and inherited OpenAI day headings", () => {
+    expect(
+      extractModelIds(
+        "Header experimental-claude-tag-2026-10-21, beta: claude-tag-2026-10-21, anthropic-beta: claude-code-20250219, ft:gpt-4o-mini, openai/gpt-5.4, models/gemini-4-argon, dashscope/qwen4-max, x-ai/grok-4.7, claude-sonnet-4-5-20250929",
+        { limit: Number.POSITIVE_INFINITY },
+      ),
+    ).toEqual(["gpt-5.4", "gemini-4-argon", "qwen4-max", "grok-4.7", "claude-sonnet-4-5-20250929"]);
+
+    const mixedEvents = extractDatedChangelogEvents(
+      [
+        "## December 1, 2026",
+        "",
+        "* **Gemini 2.5 Pro deprecation and automatic routing**: `gemini-2.5-pro` is deprecated; effective December 1, 2026 route to `gemini-3.8-flash` and review breaking API changes.",
+        "* We’ve removed fast mode for `claude-opus-4-8`.",
+        "* We've removed the waitlist for `gpt-6-sol`; it is now generally available.",
+        "* `gemini-4-neon` is now available. It does not support audio output.",
+        "* GPT-6 Astra (`gpt-6-astra`) does not support custom temperature or top_p values.",
+        "* GPT-6 Sol (`gpt-6-sol`): $2 input, $0.20 cached input, and $10 output.",
+      ].join("\n"),
+      {
+        provider: "openai",
+        sourceUrl: "https://developers.openai.com/api/docs/changelog.md",
+        detectedAt: "2026-12-02T00:00:00Z",
+      },
+    );
+    expect(mixedEvents.map((e) => [e.category, e.severity, e.confidence])).toEqual([
+      ["deprecation", "warning", "high"],
+      ["breaking_change", "warning", "medium"],
+      ["new_model", "info", "medium"],
+      ["new_model", "info", "medium"],
+      ["breaking_change", "warning", "medium"],
+      ["pricing", "info", "medium"],
+    ]);
+
+    const openAiEvents = extractDatedChangelogEvents(
+      [
+        "## November, 2026",
+        "",
+        "### Nov 24",
+        "",
+        "Feature · Model: gpt-6.2-astra-healthcare · API: v1/responses",
+        "",
+        "Released Healthcare model configurations for the Responses API.",
+        "",
+        "## September, 2026",
+        "",
+        "### Sep 29",
+        "",
+        "Update · Model: gpt-6-astra",
+        "",
+        "Removed parameter `reasoning.none` from `gpt-6-astra` requests.",
+      ].join("\n"),
+      {
+        provider: "openai",
+        sourceUrl: "https://developers.openai.com/api/docs/changelog.md",
+        detectedAt: "2026-12-02T00:00:00Z",
+      },
+    );
+    expect(openAiEvents).toHaveLength(2);
+    expect(openAiEvents[0]).toMatchObject({
+      published_at: "2026-11-24",
+      category: "new_model",
+      models_affected: ["gpt-6.2-astra-healthcare"],
+    });
+    expect(openAiEvents[1]).toMatchObject({
+      published_at: "2026-09-29",
+      category: "breaking_change",
+      severity: "critical",
+      models_affected: ["gpt-6-astra"],
+    });
+  });
 });
