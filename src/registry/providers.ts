@@ -179,6 +179,7 @@ export function extractEditorialDeprecationDates(
 ): Map<string, string> {
   const byModel = new Map<string, string>();
   let currentDate: string | null = null;
+  let sectionYear: string | null = null;
   let buffer: string[] = [];
 
   const scanSection = () => {
@@ -201,12 +202,20 @@ export function extractEditorialDeprecationDates(
   };
 
   for (const line of changelogMarkdown.split(/\r?\n/)) {
-    const headingMatch = /^#{2,3}\s+(.+?)(?:\s+\{%\s*id=[^%]+%\})?\s*$/.exec(line.trim());
+    const headingMatch = /^(#{2,3})\s+(.+?)(?:\s+\{%\s*id=[^%]+%\})?\s*$/.exec(line.trim());
     if (headingMatch) {
-      const maybeDate = parseFlexibleDate(headingMatch[1]);
+      const hashes = headingMatch[1];
+      const headingText = headingMatch[2];
+      const maybeDate: string | null =
+        hashes === "##"
+          ? parseFlexibleDate(headingText)
+          : parseFlexibleDate(headingText, sectionYear ?? undefined);
       if (maybeDate) {
         scanSection();
         currentDate = maybeDate;
+        if (hashes === "##" || !sectionYear) {
+          sectionYear = maybeDate.slice(0, 4);
+        }
         buffer = [];
         continue;
       }
@@ -235,6 +244,7 @@ export function extractDatedChangelogEvents(
   const events: UpdateEvent[] = [];
   const todayIso = opts.detectedAt.slice(0, 10);
   let currentDate: string | null = null;
+  let sectionYear: string | null = null;
   let buffer: string[] = [];
 
   const emitItem = (rawItem: string) => {
@@ -323,12 +333,20 @@ export function extractDatedChangelogEvents(
   };
 
   for (const line of lines) {
-    const headingMatch = /^#{2,3}\s+(.+?)(?:\s+\{%\s*id=[^%]+%\})?\s*$/.exec(line.trim());
+    const headingMatch = /^(#{2,3})\s+(.+?)(?:\s+\{%\s*id=[^%]+%\})?\s*$/.exec(line.trim());
     if (headingMatch) {
-      const maybeDate = parseFlexibleDate(headingMatch[1]);
+      const hashes = headingMatch[1];
+      const headingText = headingMatch[2];
+      const maybeDate: string | null =
+        hashes === "##"
+          ? parseFlexibleDate(headingText)
+          : parseFlexibleDate(headingText, sectionYear ?? undefined);
       if (maybeDate) {
         flushSection();
         currentDate = maybeDate;
+        if (hashes === "##" || !sectionYear) {
+          sectionYear = maybeDate.slice(0, 4);
+        }
         buffer = [];
         continue;
       }
@@ -346,7 +364,10 @@ export function minIsoDate(a: string, b: string): string {
   return a <= b ? a : b;
 }
 
-export function parseFlexibleDate(raw: string): string | null {
+const MONTH_DAY_HEADING_REGEX =
+  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}$/i;
+
+export function parseFlexibleDate(raw: string, fallbackYear?: string): string | null {
   const cleaned = raw
     .replace(/\*\*/g, "")
     .replace(/\{%[\s\S]*?%\}/g, "")
@@ -359,10 +380,18 @@ export function parseFlexibleDate(raw: string): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) {
     return cleaned;
   }
+  let candidate = cleaned;
   if (!/\b20\d{2}\b/.test(cleaned)) {
-    return null;
+    if (
+      !fallbackYear ||
+      !/^20\d{2}$/.test(fallbackYear) ||
+      !MONTH_DAY_HEADING_REGEX.test(cleaned)
+    ) {
+      return null;
+    }
+    candidate = `${cleaned} ${fallbackYear}`;
   }
-  const timestamp = Date.parse(`${cleaned} UTC`);
+  const timestamp = Date.parse(`${candidate} UTC`);
   if (!Number.isFinite(timestamp)) {
     return null;
   }
@@ -487,6 +516,16 @@ export function stripMarkdownNoise(text: string): string {
   return stripHtmlToText(noLinks, false).replace(/\s+/g, " ").trim();
 }
 
+const CRITICAL_BREAKING_REGEX =
+  /\b(?:breaking|removed\s+parameter|no\s+longer\s+accept\w*|http\s+400|migration\s+required)\b/;
+const WARNING_REMOVAL_REGEX =
+  /\b(?:we['\u2019]ve\s+removed|removed\s+(?:support|endpoint|feature|(?:fast|beta)\s+mode)|no\s+longer\s+support\w*)\b/;
+const PRICING_SIGNAL_REGEX =
+  /\b(?:pricing|price|per million|cost per|billing|rates)\b|\$\d+(?:\.\d+)?\s+(?:cached\s+)?(?:input|output)\b/;
+const RELEASE_SIGNAL_REGEX =
+  /\b(?:generally available|now available|releas\w*|launch\w*|introduc\w*)\b|\(ga\)/i;
+const UNSUPPORTED_CONSTRAINT_REGEX = /\bdoes\s+not\s+support\b/;
+
 export function extractModelIds(
   text: string,
   options?: { limit?: number; allowedPrefixes?: RegExp },
@@ -495,7 +534,7 @@ export function extractModelIds(
   const sanitized = text.replace(/\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/gi, " ");
   const matches =
     sanitized.match(
-      /\b(?:gemini-[a-z0-9._-]+|gemma-[a-z0-9._-]+|genie-\d+[a-z0-9._-]*|claude-[a-z0-9._-]+|gpt-[a-z0-9._-]+|chatgpt-[a-z0-9._-]+|codex-[a-z0-9._-]+|o1(?:-pro|-mini)?|o3(?:-pro|-mini)?|o4-mini|deepseek-[a-z0-9._-]+|kimi-[a-z0-9._-]+|moonshot-[a-z0-9._-]+|grok-[a-z0-9._-]+|glm-[a-z0-9._-]+|qwen(?:\d[a-z0-9._-]*|-[a-z0-9._-]+)|qwq-[a-z0-9._-]+)\b/gi,
+      /(?<![a-z0-9._:-])(?:gemini-[a-z0-9._-]+|gemma-[a-z0-9._-]+|genie-\d+[a-z0-9._-]*|claude-[a-z0-9._-]+|gpt-[a-z0-9._-]+|chatgpt-[a-z0-9._-]+|codex-[a-z0-9._-]+|o1(?:-pro|-mini)?|o3(?:-pro|-mini)?|o4-mini|deepseek-[a-z0-9._-]+|kimi-[a-z0-9._-]+|moonshot-[a-z0-9._-]+|grok-[a-z0-9._-]+|glm-[a-z0-9._-]+|qwen(?:\d[a-z0-9._-]*|-[a-z0-9._-]+)|qwq-[a-z0-9._-]+)\b/gi,
     ) ?? [];
   const filtered = matches
     .map((m) => m.toLowerCase().replace(/[.,;:]+$/, ""))
@@ -509,6 +548,8 @@ export function extractModelIds(
         !/^(?:kimi-api|kimi-vision-model|gemini-api|claude-code|glm-image|glm-ocr|grok-api|qwen-api)$/i.test(
           id,
         ) &&
+        !/^claude-.*-\d{4}-\d{2}-\d{2}$/i.test(id) &&
+        !/^claude-code-\d+$/i.test(id) &&
         (!options?.allowedPrefixes || options.allowedPrefixes.test(id)),
     );
   const unique = [...new Set(filtered)];
@@ -524,28 +565,46 @@ export function classifyUpdateText(
   confidence: ConfidenceLevel;
 } {
   const lower = text.toLowerCase();
-  if (
-    /\b(breaking|removed parameter|no longer accept|http 400|migration required|v1\/responses)\b/.test(
-      lower,
-    )
-  ) {
+  const titleLower = (titleHint ?? firstSentence(text, 120)).toLowerCase();
+  const titleIsDeprecation = DEPRECATION_SIGNAL_REGEX.test(titleLower);
+  const hasReleaseSignal = RELEASE_SIGNAL_REGEX.test(lower);
+
+  if (!titleIsDeprecation) {
+    if (CRITICAL_BREAKING_REGEX.test(titleLower)) {
+      return { category: "breaking_change", severity: "critical", confidence: "medium" };
+    }
+    if (WARNING_REMOVAL_REGEX.test(titleLower) && !hasReleaseSignal) {
+      return { category: "breaking_change", severity: "warning", confidence: "medium" };
+    }
+  }
+
+  if (titleIsDeprecation) {
+    return { category: "deprecation", severity: "warning", confidence: "high" };
+  }
+
+  if (CRITICAL_BREAKING_REGEX.test(lower)) {
     return { category: "breaking_change", severity: "critical", confidence: "medium" };
+  }
+  if (WARNING_REMOVAL_REGEX.test(lower) && !hasReleaseSignal) {
+    return { category: "breaking_change", severity: "warning", confidence: "medium" };
   }
   if (DEPRECATION_SIGNAL_REGEX.test(lower)) {
     return { category: "deprecation", severity: "warning", confidence: "high" };
   }
-  const pricingRegex = /\b(?:pricing|price|per million|cost per|billing|rates)\b/;
-  const titleLower = (titleHint ?? firstSentence(text, 120)).toLowerCase();
-  if (pricingRegex.test(titleLower) && !/\bgenerally available\b|\(ga\)/i.test(titleLower)) {
+  if (
+    PRICING_SIGNAL_REGEX.test(titleLower) &&
+    !/\bgenerally available\b|\(ga\)/i.test(titleLower)
+  ) {
     return { category: "pricing", severity: "info", confidence: "medium" };
   }
-  if (
-    /\b(?:generally available|now available|releas\w*|launch\w*|introduc\w*)\b|\(ga\)/i.test(lower)
-  ) {
+  if (hasReleaseSignal) {
     return { category: "new_model", severity: "info", confidence: "medium" };
   }
-  if (pricingRegex.test(lower)) {
+  if (PRICING_SIGNAL_REGEX.test(lower)) {
     return { category: "pricing", severity: "info", confidence: "medium" };
+  }
+  if (UNSUPPORTED_CONSTRAINT_REGEX.test(lower)) {
+    return { category: "breaking_change", severity: "warning", confidence: "medium" };
   }
   return { category: "new_model", severity: "info", confidence: "low" };
 }

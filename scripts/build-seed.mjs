@@ -207,6 +207,25 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       );
     }
 
+    if (evt.title.startsWith("### ")) {
+      throw invariantError(
+        "DRIFT",
+        `unparsed markdown subheading leaked into event title: '${evt.title}'.`,
+      );
+    }
+
+    if (
+      evt.category === "new_model" &&
+      /\b(?:we['\u2019]ve\s+removed|removed\s+(?:parameter|support|endpoint|feature|(?:fast|beta)\s+mode)|no\s+longer\s+(?:accept|support)\w*)\b/i.test(
+        evt.title,
+      ) &&
+      !/\b(?:generally available|now available|releas\w*|launch\w*|introduc\w*)\b|\(ga\)/i.test(
+        `${evt.title} ${evt.agent_summary}`,
+      )
+    ) {
+      throw invariantError("DRIFT", `removal notice misclassified as new_model: '${evt.title}'.`);
+    }
+
     if (evt.category === "pricing" && /\bgenerally available\b|\(ga\)/i.test(evt.title)) {
       throw invariantError(
         "DRIFT",
