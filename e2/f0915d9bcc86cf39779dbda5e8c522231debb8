@@ -1,0 +1,44 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.5",
+  "timestamp": "2026-12-03T23:42:38.445Z",
+  "issue": {
+    "id": 32,
+    "title": "chore(maintenance): retire Argon from routing, bump cosign-installer 4.1.4, pin glm-5.4, and ship v0.3.2",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T4",
+    "title": "Rebuild seed, update flagship rank tests, and synchronize 0.3.2 release",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "data/seed.json",
+        "tests/rank.test.ts",
+        "package.json",
+        "package-lock.json",
+        "server.json",
+        "pyproject.toml",
+        "python/modelcanon_mcp/__init__.py",
+        "src/cli.ts",
+        "src/mcp/server.ts",
+        "src/http/fetcher.ts",
+        "src/store/cache.ts",
+        "Dockerfile",
+        "llms.txt",
+        ".github/ISSUE_TEMPLATE/bug-report.yml",
+        "tests/packaging.test.ts",
+        "CHANGELOG.md"
+      ],
+      "forbiddenFiles": [],
+      "decisionBudget": "none",
+      "verificationCmd": "npm run publish:preflight",
+      "assignee": "gemini/4-hydrogen (antigravity)"
+    },
+    "durationSec": 69
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
