@@ -130,7 +130,7 @@ describe("Generational and base-model listing ranker", () => {
   it("ranks flagship base models first across all 8 providers in data/seed.json", () => {
     const seedPath = resolve(import.meta.dirname, "../data/seed.json");
     const seed = JSON.parse(readFileSync(seedPath, "utf8")) as CatalogSnapshot;
-    const now = new Date("2026-11-26T20:00:00Z");
+    const now = new Date("2026-12-04T00:00:00Z");
 
     const openaiTop = listActiveModels(seed, { provider: "openai", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
@@ -159,7 +159,7 @@ describe("Generational and base-model listing ranker", () => {
     const geminiTop = listActiveModels(seed, { provider: "gemini", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
     );
-    expect(geminiTop[0]).toBe("gemini-4-argon");
+    expect(geminiTop[0]).toBe("gemini-4-carbon");
 
     const xaiTop = listActiveModels(seed, { provider: "xai", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
@@ -169,7 +169,7 @@ describe("Generational and base-model listing ranker", () => {
     const zaiTop = listActiveModels(seed, { provider: "zai", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
     );
-    expect(zaiTop[0]).toBe("glm-5.3");
+    expect(zaiTop[0]).toBe("glm-5.4");
 
     const qwenTop = listActiveModels(seed, { provider: "qwen", limit: 5 }, now).models.map(
       (m) => m.canonical_id,

@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-04
+
+### Changed
+- **December Catalog Maintenance & Seed Refresh (`T3`, `T4`):** Rebuilt `data/seed.json` (`511` models: `292` active, `119` deprecated, `100` retired; `206` events) reflecting Google's `gemini-4-argon` deprecation (`shutdown_date: "2026-12-15"`, `replacement_id: "gemini-4-carbon"`), `gemini-4-live` and `gemini-4-live-translate` launches, `gemini-omni-1.1-flash` retirement, Z.ai `glm-5.4` (`live_verified` on `docs.z.ai/guides/overview/pricing.md` with `1M` context and `131K` max output enriched via `models.dev`), and `11` Qwen legacy alias deprecations; updated `scripts/build-seed.mjs` (`glm-5.4` Z.ai flagship pin and flexible non-active `gemini-4-argon` invariant, with `seed:verify-live` keeping `git status` clean) and aligned `tests/rank.test.ts` (`gemini-4-carbon`, `glm-5.4`).
+- **Governance Routing Taxonomy (`T1`):** Removed sunsetting and retired model references (`Gemini 4 Argon`, `o3`, `DeepSeek R1`, `K2.7 Code`, `DeepSeek V3`, `codex-mini`, `GPT-4o-mini`) from `.lognexus/routing.md` comments while keeping historical IDs in `CHANGELOG.md` and synthetic unit tests intact.
+- **Release Workflow & 12-Surface Sync (`T2`, `T4`):** Bumped `sigstore/cosign-installer` from `v4.1.3` to `v4.1.4` in `.github/workflows/release.yml` (bundling Cosign `v3.1.5`) and synchronized all `12` package surfaces and `CACHE_PACKAGE_VERSION` to `0.3.2`.
+
 ## [0.3.1] - 2026-12-02
 
 ### Security
