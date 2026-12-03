@@ -120,6 +120,21 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     throw invariantError("PINNED", "deepseek-chat cannot be active with a shutdown_date.");
   }
 
+  const geminiArgon = snapshot.models.find(
+    (m) => m.provider === "gemini" && m.canonical_id === "gemini-4-argon",
+  );
+  if (
+    !geminiArgon ||
+    geminiArgon.status === "active" ||
+    geminiArgon.replacement_id !== "gemini-4-carbon" ||
+    geminiArgon.shutdown_date === null
+  ) {
+    throw invariantError(
+      "PINNED",
+      "gemini-4-argon must exist as non-active with non-null shutdown_date and replacement_id='gemini-4-carbon'.",
+    );
+  }
+
   const deprecatedCount = snapshot.models.filter((m) => m.status === "deprecated").length;
   const retiredCount = snapshot.models.filter((m) => m.status === "retired").length;
   const activeCount = snapshot.models.filter((m) => m.status === "active").length;
@@ -130,7 +145,7 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
   const snapNow = new Date(snapshot.generated_at);
   for (const [provider, expectedTop] of [
     ["xai", "grok-4.7"],
-    ["zai", "glm-5.3"],
+    ["zai", "glm-5.4"],
     ["qwen", "qwen4-max"],
   ]) {
     const topId = listActiveModels(snapshot, { provider, limit: 1 }, snapNow).models[0]
