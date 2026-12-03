@@ -1,0 +1,29 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.5",
+  "timestamp": "2026-12-03T23:40:57.429Z",
+  "issue": {
+    "id": 32,
+    "title": "chore(maintenance): retire Argon from routing, bump cosign-installer 4.1.4, pin glm-5.4, and ship v0.3.2",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T3",
+    "title": "Pin glm-5.4 as top Z.ai model and enforce gemini-4-argon deprecation invariant",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "scripts/build-seed.mjs"
+      ],
+      "forbiddenFiles": [],
+      "decisionBudget": "narrow",
+      "verificationCmd": "npm run seed:verify-live",
+      "assignee": "gemini/4-hydrogen (antigravity)"
+    },
+    "durationSec": 9
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
