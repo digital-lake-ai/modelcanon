@@ -410,4 +410,116 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
       }
     }
   });
+
+  it("folds dotted Claude display versions while preserving legacy dotted IDs (C1)", () => {
+    const seed = JSON.parse(
+      readFileSync(new URL("../data/seed.json", import.meta.url), "utf8"),
+    ) as CatalogSnapshot;
+    const seedNow = new Date(seed.generated_at);
+
+    const c1Cases: Array<[string, string]> = [
+      ["Claude Opus 5.5", "claude-opus-5-5"],
+      ["Claude Sonnet 5.5", "claude-sonnet-5-5"],
+      ["claude-sonnet-5.5", "claude-sonnet-5-5"],
+      ["Claude Opus 5.5 High", "claude-opus-5-5"],
+      ["Claude 3.7 Sonnet", "claude-3-7-sonnet-20250219"],
+      ["Claude Opus 4.1", "claude-opus-4-1-20250805"],
+      ["Claude 3.5 Haiku", "claude-3-5-haiku-20241022"],
+      ["Claude 2.1", "claude-2.1"],
+      ["Claude Instant 1.2", "claude-instant-1.2"],
+    ];
+
+    for (const [query, expectedCanonical] of c1Cases) {
+      expect(resolveModelMatchWithStrategy(query, seed.models, seedNow)).toMatchObject({
+        model: { canonical_id: expectedCanonical, provider: "claude" },
+        strategy: "normalized",
+      });
+    }
+
+    // Ensure C1 does not alter existing claude-3-5-sonnet resolution
+    expect(
+      resolveModelMatchWithStrategy("claude-3-5-sonnet", seed.models, seedNow).model,
+    ).not.toBeNull();
+  });
+
+  it("emits ambiguous candidates for tier-less Claude generations without overriding prefixStems (C2)", () => {
+    const seed = JSON.parse(
+      readFileSync(new URL("../data/seed.json", import.meta.url), "utf8"),
+    ) as CatalogSnapshot;
+    const seedNow = new Date(seed.generated_at);
+
+    for (const query of ["Claude 5.5", "claude/5.5"]) {
+      expect(resolveModelMatchWithStrategy(query, seed.models, seedNow)).toEqual({
+        model: null,
+        strategy: "ambiguous",
+        candidates: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+        ambiguousProvider: "claude",
+      });
+    }
+
+    expect(resolveModelMatchWithStrategy("Claude 4.8", seed.models, seedNow)).toEqual({
+      model: null,
+      strategy: "ambiguous",
+      candidates: ["claude-opus-4-8"],
+      ambiguousProvider: "claude",
+    });
+
+    // Active-first candidate filtering prioritizes active claude-haiku-4-5* over deprecated/retired 4-5 siblings
+    const claude45 = resolveModelMatchWithStrategy("Claude 4.5", seed.models, seedNow);
+    expect(claude45.strategy).toBe("ambiguous");
+    expect(claude45.ambiguousProvider).toBe("claude");
+    expect(claude45.candidates).toEqual(["claude-haiku-4-5", "claude-haiku-4-5-20251001"]);
+
+    const claude2 = resolveModelMatchWithStrategy("Claude 2", seed.models, seedNow);
+    expect(claude2.strategy).toBe("ambiguous");
+    expect(claude2.ambiguousProvider).toBe("claude");
+    expect(claude2.candidates).toEqual(expect.arrayContaining(["claude-2.1", "claude-2.0"]));
+
+    // Claude 3 still routes through the existing prefixStems block unchanged
+    const claude3 = resolveModelMatchWithStrategy("Claude 3", seed.models, seedNow);
+    expect(claude3.strategy).toBe("ambiguous");
+    expect(claude3.ambiguousProvider).toBe("claude");
+    expect(claude3.candidates.some((id) => id.startsWith("claude-3-"))).toBe(true);
+  });
+
+  it("rejects consumer billing plan labels while keeping real -max/-pro models exact (C3)", () => {
+    const seed = JSON.parse(
+      readFileSync(new URL("../data/seed.json", import.meta.url), "utf8"),
+    ) as CatalogSnapshot;
+    const seedNow = new Date(seed.generated_at);
+
+    for (const planLabel of [
+      "Claude Max",
+      "claude-max",
+      "Claude Pro",
+      "claude-pro",
+      "ChatGPT Plus",
+      "chatgpt-plus",
+      "ChatGPT Pro",
+      "chatgpt-pro",
+      "Gemini Advanced",
+      "gemini-advanced",
+    ]) {
+      expect(resolveModelMatchWithStrategy(planLabel, seed.models, seedNow)).toEqual({
+        model: null,
+        strategy: "none",
+        candidates: [],
+        ambiguousProvider: null,
+      });
+    }
+
+    for (const realModelId of [
+      "qwen-max",
+      "qwen4-max",
+      "gpt-5.4-pro",
+      "gemini-2.5-pro",
+      "deepseek-v4-pro",
+      "kimi-k3.1-pro",
+    ]) {
+      expect(resolveModelMatchWithStrategy(realModelId, seed.models, seedNow)).toMatchObject({
+        model: { canonical_id: realModelId },
+        strategy: "exact",
+      });
+    }
+  });
 });

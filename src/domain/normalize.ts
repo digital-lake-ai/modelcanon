@@ -110,6 +110,23 @@ const BARE_HARNESS_NAMES = new Set([
   "opencode",
 ]);
 
+const BILLING_PLAN_LABELS = new Set([
+  "claude max",
+  "claude-max",
+  "claude pro",
+  "claude-pro",
+  "chatgpt plus",
+  "chatgpt-plus",
+  "chatgpt pro",
+  "chatgpt-pro",
+  "gemini advanced",
+  "gemini-advanced",
+]);
+
+const CLAUDE_TIER_FIRST_DOT_REGEX = /^claude-([a-z]+)-(\d+)\.(\d+)(?=-|$)/;
+const CLAUDE_GEN3_FIRST_DOT_REGEX = /^claude-(3)\.(\d+)-([a-z]+)(?=-|$)/;
+const CLAUDE_BARE_GEN_REGEX = /^claude-(\d+)(?:[.-](\d+))?$/;
+
 const DISPLAY_VENDOR_WORDS = [
   "alibaba cloud",
   "moonshot ai",
@@ -351,6 +368,56 @@ function findDirectOrAliasMatch(
 
 function foldQwenGenerationHyphen(id: string): string {
   return id.replace(/^qwen-(\d)/, "qwen$1");
+}
+
+function foldClaudeVersionDots(id: string): string {
+  const tierFirst = CLAUDE_TIER_FIRST_DOT_REGEX.exec(id);
+  if (tierFirst) {
+    return `claude-${tierFirst[1]}-${tierFirst[2]}-${tierFirst[3]}${id.slice(tierFirst[0].length)}`;
+  }
+  const gen3First = CLAUDE_GEN3_FIRST_DOT_REGEX.exec(id);
+  if (gen3First) {
+    return `claude-${gen3First[1]}-${gen3First[2]}-${gen3First[3]}${id.slice(gen3First[0].length)}`;
+  }
+  return id;
+}
+
+function isAlphaSegment(seg: string | undefined): boolean {
+  return Boolean(seg && /^[a-z]+$/.test(seg));
+}
+
+function isDigitSegment(seg: string | undefined): boolean {
+  return Boolean(seg && /^\d+$/.test(seg));
+}
+
+function matchesClaudeBareGeneration(
+  canonicalIdLower: string,
+  maj: string,
+  min: string | undefined,
+): boolean {
+  const segs = canonicalIdLower.split("-");
+  if (segs[0] !== "claude") return false;
+  if (min !== undefined) {
+    // Tier-first: claude-<tier>-<maj>-<min>(-...)
+    if (isAlphaSegment(segs[1]) && segs[2] === maj && segs[3] === min) return true;
+    // Gen-first: claude-<maj>-<min>-<tier>(-...)
+    if (segs[1] === maj && segs[2] === min && isAlphaSegment(segs[3])) return true;
+    // Legacy dotted exact/prefix: claude-<maj>.<min>(-...)
+    const dotted = `claude-${maj}.${min}`;
+    return canonicalIdLower === dotted || canonicalIdLower.startsWith(`${dotted}-`);
+  }
+  // Major-only (e.g. Claude 5, Claude 4, Claude 2):
+  // Tier-first: claude-<tier>-<maj>(-...)
+  if (isAlphaSegment(segs[1]) && segs[2] === maj) return true;
+  // Gen-first: claude-<maj>-<tier>(-...) or claude-<maj>-<min>-<tier>(-...)
+  if (
+    segs[1] === maj &&
+    (isAlphaSegment(segs[2]) || (isDigitSegment(segs[2]) && isAlphaSegment(segs[3])))
+  ) {
+    return true;
+  }
+  // Legacy dotted major: claude-2.0 / claude-2.1
+  return canonicalIdLower.startsWith(`claude-${maj}.`);
 }
 
 function stripTrailingClientTag(input: string): string {
@@ -626,10 +693,13 @@ export function resolveModelMatchWithStrategy(
     }
   }
 
-  // (C) stripTrailingClientTag + Bare Harness Guard + G2 Display Space Collapse
+  // (C) stripTrailingClientTag + Bare Harness Guard + Billing Plan Guard + G2 Display Space Collapse
   const withoutTag = stripTrailingClientTag(trimmed);
   const withoutTagSingleSpaced = allowDisplay ? withoutTag.replace(/\s+/g, " ") : withoutTag;
-  if (BARE_HARNESS_NAMES.has(withoutTagSingleSpaced)) {
+  if (
+    BARE_HARNESS_NAMES.has(withoutTagSingleSpaced) ||
+    BILLING_PLAN_LABELS.has(withoutTagSingleSpaced)
+  ) {
     return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
   }
 
@@ -664,6 +734,18 @@ export function resolveModelMatchWithStrategy(
       const fromQwenFold = findDirectOrAliasMatch(qwenFolded, scopedModels, false, recordAmbiguity);
       if (fromQwenFold) {
         return matchedResolution(fromQwenFold.model, "normalized");
+      }
+    }
+    const claudeFolded = foldClaudeVersionDots(baseCandidate);
+    if (claudeFolded && claudeFolded !== baseCandidate) {
+      const fromClaudeFold = findDirectOrAliasMatch(
+        claudeFolded,
+        scopedModels,
+        false,
+        recordAmbiguity,
+      );
+      if (fromClaudeFold) {
+        return matchedResolution(fromClaudeFold.model, "normalized");
       }
     }
   }
@@ -718,6 +800,24 @@ export function resolveModelMatchWithStrategy(
       });
       if (prefixMatches.length > 0) {
         recordAmbiguity(prefixMatches, scopeProvider ?? undefined);
+        break;
+      }
+    }
+  }
+
+  if (!firstAmbiguity) {
+    for (const stem of [...new Set([strippedEffort, normalized])]) {
+      const bareGen = CLAUDE_BARE_GEN_REGEX.exec(stem);
+      if (!bareGen) continue;
+      const maj = bareGen[1];
+      const min = bareGen[2];
+      const claudeGenMatches = models.filter(
+        (candidate) =>
+          candidate.provider === "claude" &&
+          matchesClaudeBareGeneration(candidate.canonical_id.toLowerCase(), maj, min),
+      );
+      if (claudeGenMatches.length > 0) {
+        recordAmbiguity(claudeGenMatches, "claude");
         break;
       }
     }
