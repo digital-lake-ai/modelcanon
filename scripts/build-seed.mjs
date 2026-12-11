@@ -285,6 +285,11 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     ["qwen-4-max", "qwen4-max", "normalized"],
     ["xai/grok-4.7", "grok-4.7", "normalized"],
     ["grok-4.7", "grok-4.7", "exact"],
+    ["deepseek-v4.1-flash", "deepseek-flash", "exact"],
+    ["dashscope/deepseek-v4.1-flash", "deepseek-flash", "normalized"],
+    ["Alibaba Qwen 4-Max", "qwen4-max", "normalized"],
+    ["Orchestrator (Neon)", "gemini-4-neon", "family_inferred"],
+    ["Orchestrator (Argon)", "gemini-4-argon", "family_inferred"],
   ];
   for (const [query, expectedCanon, expectedStrategy] of normChecks) {
     const res = auditModelId(snapshot, query, snapNow);
@@ -294,6 +299,31 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
         `auditModelId('${query}') expected (${expectedCanon}, ${expectedStrategy}), got (${res.canonical_id}, ${res.match_strategy}).`,
       );
     }
+  }
+  const ambigRes = auditModelId(snapshot, "google/gemini (antigravity)", snapNow);
+  if (
+    ambigRes.canonical_id !== null ||
+    ambigRes.match_strategy !== "ambiguous" ||
+    ambigRes.provider !== "gemini" ||
+    ambigRes.candidates.length < 1 ||
+    ambigRes.candidates.length > 5
+  ) {
+    throw invariantError(
+      "PINNED",
+      `auditModelId('google/gemini (antigravity)') expected ambiguous gemini result with 1..5 candidates, got ${JSON.stringify({ canonical_id: ambigRes.canonical_id, match_strategy: ambigRes.match_strategy, provider: ambigRes.provider, candidates: ambigRes.candidates })}.`,
+    );
+  }
+  const noneRes = auditModelId(snapshot, "Cursor", snapNow);
+  if (
+    noneRes.canonical_id !== null ||
+    noneRes.match_strategy !== "none" ||
+    noneRes.provider !== null ||
+    noneRes.candidates.length !== 0
+  ) {
+    throw invariantError(
+      "PINNED",
+      `auditModelId('Cursor') expected none result with empty candidates, got ${JSON.stringify({ canonical_id: noneRes.canonical_id, match_strategy: noneRes.match_strategy, provider: noneRes.provider, candidates: noneRes.candidates })}.`,
+    );
   }
 
   // Invariant 7 (DeepSeek official pricing.md specs & legacy redirect record)

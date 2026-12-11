@@ -140,6 +140,7 @@ Example `audit_model_id({ "model_id": "claude-sonnet-4-5" })`:
   "provider": "claude",
   "status": "retired",
   "match_strategy": "exact",
+  "candidates": [],
   "days_until_shutdown": -2,
   "deprecation_date": "2026-09-30",
   "shutdown_date": "2026-11-30",
@@ -201,7 +202,7 @@ Install ModelCanon in your MCP client (`npx -y @digital-lake/modelcanon` or `uvx
 No. All eight official provider adapters, `models.dev`, and LiteLLM operate without API keys. Setting `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, or `XAI_API_KEY` only enables optional live `GET /models` cross-checks.
 
 **What happens if a model ID is unknown?**
-ModelCanon returns `status: "unknown"` rather than guessing `"active"`.
+ModelCanon returns `status: "unknown"` rather than guessing `"active"`. For partial, ambiguous, or vendor-only queries (such as `"google/gemini (antigravity)"`, `"Gemini 3.8 (antigravity)"`, or `"Claude"`), it returns `match_strategy: "ambiguous"` with up to 5 ranked `candidates`. For unrecognized IDs or bare multi-provider harnesses (such as `"Cursor"`, `"Antigravity"`, or `"Claude Code"`), it returns `match_strategy: "none"` with `candidates: []`.
 
 **Does it work on Windows, macOS, Linux, and read-only Docker containers?**
 Yes. Every commit is tested on `ubuntu-latest`, `macos-latest`, and `windows-latest`, ships a verified `data/seed.json` snapshot, and falls back automatically to in-memory cache when disk writes are blocked.
