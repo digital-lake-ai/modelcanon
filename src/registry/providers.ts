@@ -809,12 +809,40 @@ export async function ingestFullCatalog(options?: {
     throw new Error("All upstream catalog sources failed or returned empty data");
   }
 
+  const activeOwnedByProvider = new Map<ProviderId, Set<string>>();
+  for (const model of modelMap.values()) {
+    if (model.status !== "active") continue;
+    let owned = activeOwnedByProvider.get(model.provider);
+    if (!owned) {
+      owned = new Set<string>();
+      activeOwnedByProvider.set(model.provider, owned);
+    }
+    owned.add(model.canonical_id.toLowerCase());
+    for (const alias of model.aliases) {
+      owned.add(alias.toLowerCase());
+    }
+  }
+
+  const dedupedModels = [...modelMap.values()].map((model) => {
+    if (model.status === "active" || model.aliases.length === 0) {
+      return model;
+    }
+    const owned = activeOwnedByProvider.get(model.provider);
+    if (!owned) {
+      return model;
+    }
+    const filteredAliases = model.aliases.filter((alias) => !owned.has(alias.toLowerCase()));
+    return filteredAliases.length === model.aliases.length
+      ? model
+      : { ...model, aliases: filteredAliases };
+  });
+
   return {
     snapshot: {
       schema_version: "1.0.0",
       generated_at: generatedAt,
       stale: false,
-      models: [...modelMap.values()],
+      models: dedupedModels,
       events: dedupEvents,
     },
     sources: allSources,
