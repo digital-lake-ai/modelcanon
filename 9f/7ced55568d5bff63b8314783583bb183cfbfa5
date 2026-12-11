@@ -1,0 +1,52 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.5",
+  "timestamp": "2026-12-11T08:53:41.569Z",
+  "issue": {
+    "id": 36,
+    "title": "feat(normalize,mcp): add ambiguous match_strategy with candidates, display/orchestrator normalization, and DeepSeek undated alias (v0.4.0)",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T3",
+    "title": "Rebuild Dec 11 seed with v0.4.0 invariants, synchronize 0.4.0 across 12 surfaces, and update docs",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "scripts/build-seed.mjs",
+        "data/seed.json",
+        "biome.json",
+        "package.json",
+        "package-lock.json",
+        "server.json",
+        "pyproject.toml",
+        "python/modelcanon_mcp/__init__.py",
+        "src/cli.ts",
+        "src/mcp/server.ts",
+        "src/http/fetcher.ts",
+        "src/store/cache.ts",
+        "Dockerfile",
+        "llms.txt",
+        ".github/ISSUE_TEMPLATE/bug-report.yml",
+        "tests/packaging.test.ts",
+        "tests/rank.test.ts",
+        "README.md",
+        "SECURITY.md",
+        "CHANGELOG.md"
+      ],
+      "forbiddenFiles": [
+        "src/schema/models.ts",
+        "smithery.yaml"
+      ],
+      "decisionBudget": "none",
+      "verificationCmd": "npm run version:check; npx biome check --error-on-warnings .; npm run build; npm run seed:check; npm test; npm audit --omit=dev; npm run publish:preflight",
+      "assignee": "gemini/4-hydrogen (antigravity)",
+      "isolation": "subagent"
+    },
+    "durationSec": 167
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
