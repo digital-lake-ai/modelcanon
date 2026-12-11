@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { resolveModelMatchWithStrategy } from "../src/domain/normalize.js";
-import type { ModelRecord, ProviderId } from "../src/schema/models.js";
+import { resolveModelMatch, resolveModelMatchWithStrategy } from "../src/domain/normalize.js";
+import type { CatalogSnapshot, ModelRecord, ProviderId } from "../src/schema/models.js";
 
 function makeModel(
   canonicalId: string,
@@ -86,13 +87,34 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
     });
   });
 
-  it("rejects generic modifier tokens and ambiguous multi-lineage tokens", () => {
-    for (const query of ["gemini/pro", "gemini/flash", "openai/mini", "gemini/preview"]) {
-      expect(resolveModelMatchWithStrategy(query, CATALOG, NOW)).toEqual({
-        model: null,
-        strategy: "none",
-      });
-    }
+  it("rejects generic modifier tokens and ambiguous multi-lineage tokens with ranked candidates", () => {
+    expect(resolveModelMatchWithStrategy("gemini/pro", CATALOG, NOW)).toEqual({
+      model: null,
+      strategy: "none",
+      candidates: [],
+      ambiguousProvider: null,
+    });
+
+    expect(resolveModelMatchWithStrategy("gemini/flash", CATALOG, NOW)).toEqual({
+      model: null,
+      strategy: "ambiguous",
+      candidates: ["gemini-3.8-flash", "gemini-3-flash-preview"],
+      ambiguousProvider: "gemini",
+    });
+
+    expect(resolveModelMatchWithStrategy("openai/mini", CATALOG, NOW)).toEqual({
+      model: null,
+      strategy: "ambiguous",
+      candidates: ["gpt-5.4-mini"],
+      ambiguousProvider: "openai",
+    });
+
+    expect(resolveModelMatchWithStrategy("gemini/preview", CATALOG, NOW)).toEqual({
+      model: null,
+      strategy: "ambiguous",
+      candidates: ["gemini-3-flash-preview"],
+      ambiguousProvider: "gemini",
+    });
 
     const multiLineageCatalog = [
       makeModel("gemini-4-solar", "gemini"),
@@ -100,7 +122,9 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
     ];
     expect(resolveModelMatchWithStrategy("gemini/solar", multiLineageCatalog, NOW)).toEqual({
       model: null,
-      strategy: "none",
+      strategy: "ambiguous",
+      candidates: ["gemini-4-solar", "gemma-4-solar"],
+      ambiguousProvider: "gemini",
     });
   });
 
@@ -111,13 +135,17 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
     ];
     expect(resolveModelMatchWithStrategy("shared-model-1", duplicateCatalog, NOW)).toEqual({
       model: null,
-      strategy: "none",
+      strategy: "ambiguous",
+      candidates: ["shared-model-1"],
+      ambiguousProvider: null,
     });
     expect(
       resolveModelMatchWithStrategy("openai/shared-model-1", duplicateCatalog, NOW),
     ).toMatchObject({
       model: { provider: "openai", canonical_id: "shared-model-1" },
       strategy: "normalized",
+      candidates: [],
+      ambiguousProvider: null,
     });
   });
 
@@ -203,5 +231,183 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
       model: { canonical_id: "qwen-max", provider: "qwen" },
       strategy: "normalized",
     });
+  });
+
+  it("supports G1/G2 display normalization, Qwen -max guard, and >256-char guard", () => {
+    const displayCatalog: ModelRecord[] = [
+      ...CATALOG,
+      makeModel("deepseek-v4-pro", "deepseek"),
+      makeModel("moonshot-v1-8k", "kimi"),
+      makeModel("qwen3.9", "qwen"),
+      makeModel("qwen3.9-plus", "qwen"),
+    ];
+
+    expect(resolveModelMatchWithStrategy("gpt-3.5-turbo-0613", displayCatalog, NOW)).toEqual({
+      model: null,
+      strategy: "none",
+      candidates: [],
+      ambiguousProvider: null,
+    });
+
+    expect(resolveModelMatchWithStrategy("Alibaba Qwen 4-Max", displayCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "qwen4-max", provider: "qwen" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("Qwen4-Max High", displayCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "qwen4-max", provider: "qwen" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("DeepSeek V4 Pro", displayCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "deepseek-v4-pro", provider: "deepseek" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("Moonshot v1 8k", displayCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "moonshot-v1-8k", provider: "kimi" },
+      strategy: "normalized",
+    });
+    expect(
+      resolveModelMatchWithStrategy("Alibaba DeepSeek V4 Pro", displayCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "deepseek-v4-pro", provider: "deepseek" },
+      strategy: "normalized",
+    });
+
+    // Qwen -max guard: must not strip -max from qwen3.9-max to match qwen3.9 or qwen3.9-plus
+    expect(resolveModelMatchWithStrategy("qwen3.9-max", displayCatalog, NOW)).toEqual({
+      model: null,
+      strategy: "none",
+      candidates: [],
+      ambiguousProvider: null,
+    });
+
+    // >256-char guard skips display space collapse
+    const overlongDisplay = `DeepSeek V4 Pro ${" ".repeat(250)}`;
+    expect(overlongDisplay.length).toBeGreaterThan(256);
+    expect(resolveModelMatchWithStrategy(overlongDisplay, displayCatalog, NOW)).toEqual({
+      model: null,
+      strategy: "none",
+      candidates: [],
+      ambiguousProvider: null,
+    });
+  });
+
+  it("supports G3 orchestrator aliases including non-active single-lineage fallback", () => {
+    const orchCatalog: ModelRecord[] = [
+      makeModel("gemini-4-neon", "gemini"),
+      makeModel("gemini-4-carbon", "gemini"),
+      makeModel("gemini-4-argon", "gemini", { status: "deprecated" }),
+    ];
+
+    expect(resolveModelMatchWithStrategy("Orchestrator (Neon)", orchCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-4-neon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(resolveModelMatchWithStrategy("Orchestrator (Carbon)", orchCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-4-carbon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(
+      resolveModelMatchWithStrategy("gemini-pro-orchestrator-neon", orchCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-4-neon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(resolveModelMatchWithStrategy("Orchestrator (Argon)", orchCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-4-argon", provider: "gemini", status: "deprecated" },
+      strategy: "family_inferred",
+    });
+    expect(resolveModelMatchWithStrategy("gemini/argon", orchCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-4-argon", provider: "gemini", status: "deprecated" },
+      strategy: "family_inferred",
+    });
+
+    const multiLineageNonActive = [
+      makeModel("gemini-4-solar", "gemini", { status: "deprecated" }),
+      makeModel("gemma-4-solar", "gemini", { status: "retired" }),
+    ];
+    expect(
+      resolveModelMatchWithStrategy("Orchestrator (Solar)", multiLineageNonActive, NOW),
+    ).toEqual({
+      model: null,
+      strategy: "ambiguous",
+      candidates: ["gemini-4-solar", "gemma-4-solar"],
+      ambiguousProvider: "gemini",
+    });
+  });
+
+  it("emits G5 ambiguous suggestions for vendor/prefix/orchestrator queries and none for bare harnesses or typos", () => {
+    const g5Catalog: ModelRecord[] = [
+      ...CATALOG,
+      makeModel("gemini-4-carbon", "gemini"),
+      makeModel("gemini-3.8-flash-tts", "gemini"),
+    ];
+
+    const googleGemini = resolveModelMatchWithStrategy(
+      "google/gemini (antigravity)",
+      g5Catalog,
+      NOW,
+    );
+    expect(googleGemini.strategy).toBe("ambiguous");
+    expect(googleGemini.ambiguousProvider).toBe("gemini");
+    expect(googleGemini.candidates.length).toBeGreaterThan(0);
+    expect(googleGemini.candidates.length).toBeLessThanOrEqual(5);
+
+    expect(resolveModelMatchWithStrategy("Claude", g5Catalog, NOW)).toEqual({
+      model: null,
+      strategy: "ambiguous",
+      candidates: ["claude-opus-5-5", "claude-opus-4-8"],
+      ambiguousProvider: "claude",
+    });
+
+    expect(resolveModelMatchWithStrategy("Gemini 3.8 (antigravity)", g5Catalog, NOW)).toEqual({
+      model: null,
+      strategy: "ambiguous",
+      candidates: ["gemini-3.8-flash", "gemini-3.8-flash-tts"],
+      ambiguousProvider: "gemini",
+    });
+
+    for (const bareOrch of [
+      "antigravity orchestrator",
+      "Orchestrator",
+      "Orchestrator (antigravity)",
+    ]) {
+      const res = resolveModelMatchWithStrategy(bareOrch, g5Catalog, NOW);
+      expect(res.strategy).toBe("ambiguous");
+      expect(res.ambiguousProvider).toBe("gemini");
+      expect(res.candidates).toEqual(["gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"]);
+    }
+
+    for (const bareHarness of ["Cursor", "Antigravity", "Claude Code", "nonexistent-typo-xyz"]) {
+      expect(resolveModelMatchWithStrategy(bareHarness, g5Catalog, NOW)).toEqual({
+        model: null,
+        strategy: "none",
+        candidates: [],
+        ambiguousProvider: null,
+      });
+    }
+  });
+
+  it("preserves resolveModelMatch signature and resolves all bundled data/seed.json IDs and aliases", () => {
+    expect(resolveModelMatch("claude-opus-5-5", CATALOG, NOW)?.canonical_id).toBe(
+      "claude-opus-5-5",
+    );
+    expect(resolveModelMatch("gemini/flash", CATALOG, NOW)).toBeNull();
+
+    const seed = JSON.parse(
+      readFileSync(new URL("../data/seed.json", import.meta.url), "utf8"),
+    ) as CatalogSnapshot;
+    const seedNow = new Date(seed.generated_at);
+
+    for (const model of seed.models) {
+      const canonRes = resolveModelMatchWithStrategy(model.canonical_id, seed.models, seedNow);
+      expect(["exact", "normalized"]).toContain(canonRes.strategy);
+      expect(canonRes.model).not.toBeNull();
+
+      for (const alias of model.aliases) {
+        const aliasRes = resolveModelMatchWithStrategy(alias, seed.models, seedNow);
+        expect(["exact", "normalized"]).toContain(aliasRes.strategy);
+        expect(aliasRes.model).not.toBeNull();
+      }
+    }
   });
 });

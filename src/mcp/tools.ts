@@ -33,7 +33,13 @@ const AuditModelOutputShape = {
   match_strategy: z
     .enum(MATCH_STRATEGIES)
     .describe(
-      "How the queried identifier matched the catalog: 'exact', 'normalized', 'family_inferred', or 'none'.",
+      "How the queried identifier matched the catalog: 'exact', 'normalized', 'family_inferred', 'ambiguous', or 'none'.",
+    ),
+  candidates: z
+    .array(z.string())
+    .max(5)
+    .describe(
+      "Up to 5 ranked canonical_id suggestions when match_strategy is 'ambiguous'; empty array otherwise.",
     ),
   days_until_shutdown: z.number().int().nullable(),
   deprecation_date: z.string().nullable(),
@@ -159,7 +165,7 @@ export function registerModelCanonTools(
     {
       title: "ModelCanon Audit: Verify model lifecycle status, shutdown date and replacement",
       description:
-        "Inspect lifecycle status ('active', 'deprecated', 'retired', or 'unknown'), UTC days until shutdown, official replacement ID, parameter constraints, and context limits for a specific AI model identifier across Gemini, Claude, OpenAI, DeepSeek, Kimi, xAI Grok, Z.ai GLM, and Alibaba Qwen. Includes match_strategy ('exact', 'normalized', 'family_inferred', or 'none') to distinguish literal matches from inferred short aliases. Use when validating or updating a model ID in code or config. Not for listing all available models (use list_active_models) or browsing recent announcements (use get_latest_updates). Read-only and idempotent: requires no API keys, serves from local cache or bundled offline seed with stale=true when offline, and returns status='unknown' for unrecognized IDs.",
+        "Inspect lifecycle status ('active', 'deprecated', 'retired', or 'unknown'), UTC days until shutdown, official replacement ID, parameter constraints, and context limits for a specific AI model identifier across Gemini, Claude, OpenAI, DeepSeek, Kimi, xAI Grok, Z.ai GLM, and Alibaba Qwen. Includes match_strategy ('exact', 'normalized', 'family_inferred', 'ambiguous', or 'none') and candidates (up to 5 ranked canonical_id suggestions when 'ambiguous') to distinguish literal matches from inferred short aliases and ambiguous queries. Use when validating or updating a model ID in code or config. Not for listing all available models (use list_active_models) or browsing recent announcements (use get_latest_updates). Read-only and idempotent: requires no API keys, serves from local cache or bundled offline seed with stale=true when offline, and returns status='unknown' for unrecognized IDs.",
       inputSchema: AuditModelInputShape,
       outputSchema: AuditModelOutputShape,
       annotations: READ_ONLY_ANNOTATIONS,
