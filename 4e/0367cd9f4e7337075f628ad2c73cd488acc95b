@@ -1,0 +1,38 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.5",
+  "timestamp": "2026-12-11T08:44:46.764Z",
+  "issue": {
+    "id": 36,
+    "title": "feat(normalize,mcp): add ambiguous match_strategy with candidates, display/orchestrator normalization, and DeepSeek undated alias (v0.4.0)",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T1",
+    "title": "Derive undated DeepSeek MODEL VERSION aliases without suppressing legacy footnotes",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/providers/deepseek.ts",
+        "tests/providers.test.ts"
+      ],
+      "forbiddenFiles": [
+        "src/schema/models.ts",
+        "src/domain/normalize.ts",
+        "Dockerfile",
+        "server.json",
+        "smithery.yaml",
+        "package.json"
+      ],
+      "decisionBudget": "none",
+      "verificationCmd": "npx vitest run tests/providers.test.ts; npx biome check --error-on-warnings src/providers/deepseek.ts tests/providers.test.ts",
+      "assignee": "gemini/4-hydrogen (antigravity)",
+      "isolation": "subagent"
+    },
+    "durationSec": 249
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
