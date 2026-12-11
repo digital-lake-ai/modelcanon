@@ -265,7 +265,19 @@ describe("ModelCanon MCP Server over official SDK InMemoryTransport", () => {
       });
       const ambiguousStruct = ambiguousAudit.structuredContent as Record<string, unknown>;
       expect(ambiguousStruct.status).toBe("unknown");
-      expect(ambiguousStruct.match_strategy).toBe("none");
+      expect(ambiguousStruct.match_strategy).toBe("ambiguous");
+      expect(ambiguousStruct.provider).toBe("gemini");
+      expect(ambiguousStruct.candidates).toEqual(["gemini-3.8-flash"]);
+
+      const unknownTypoAudit = await client.callTool({
+        name: "audit_model_id",
+        arguments: { model_id: "nonexistent-typo-999" },
+      });
+      const unknownTypoStruct = unknownTypoAudit.structuredContent as Record<string, unknown>;
+      expect(unknownTypoStruct.status).toBe("unknown");
+      expect(unknownTypoStruct.match_strategy).toBe("none");
+      expect(unknownTypoStruct.provider).toBeNull();
+      expect(unknownTypoStruct.candidates).toEqual([]);
 
       const roundRobinAll = await client.callTool({
         name: "list_active_models",

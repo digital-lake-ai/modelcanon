@@ -15,6 +15,7 @@ export interface AuditModelOutput {
   provider: ProviderId | null;
   status: ModelRecord["status"];
   match_strategy: MatchStrategy;
+  candidates: string[];
   days_until_shutdown: number | null;
   deprecation_date: string | null;
   shutdown_date: string | null;
@@ -88,14 +89,20 @@ export function auditModelId(
   modelId: string,
   now: Date = new Date(),
 ): AuditModelOutput {
-  const { model: matched, strategy } = resolveModelMatchWithStrategy(modelId, snapshot.models, now);
+  const {
+    model: matched,
+    strategy,
+    candidates,
+    ambiguousProvider,
+  } = resolveModelMatchWithStrategy(modelId, snapshot.models, now);
   if (!matched) {
     return {
       queried_id: modelId,
       canonical_id: null,
-      provider: null,
+      provider: strategy === "ambiguous" ? ambiguousProvider : null,
       status: "unknown",
-      match_strategy: "none",
+      match_strategy: strategy,
+      candidates: strategy === "ambiguous" ? candidates : [],
       days_until_shutdown: null,
       deprecation_date: null,
       shutdown_date: null,
@@ -120,6 +127,7 @@ export function auditModelId(
     provider: matched.provider,
     status: resolvedStatus,
     match_strategy: strategy,
+    candidates: [],
     days_until_shutdown: daysRemaining,
     deprecation_date: matched.deprecation_date,
     shutdown_date: matched.shutdown_date,

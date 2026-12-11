@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-11
+
+### Added
+- **Ambiguous Match Classification & Ranked Candidates (`T2`, `G5`):** Added `'ambiguous'` to `MATCH_STRATEGIES` and `candidates: string[]` (`max: 5`) to `audit_model_id` (`AuditModelOutput` and MCP `outputSchema`), returning ranked `canonical_id` suggestions and single-provider attribution for vendor-only queries (`"Claude"`, `"google/gemini (antigravity)"`), bare orchestrator queries (`"Orchestrator"`, `"antigravity orchestrator"`), modifier short aliases (`"gemini/flash"`), multi-provider ID collisions, and segment-boundary prefixes (`"Gemini 3.8 (antigravity)"`), while keeping bare multi-provider harnesses (`"Cursor"`, `"Antigravity"`, `"Claude Code"`) and unknown typos at `match_strategy: "none"` (`candidates: []`) with zero regression across existing resolved catalog IDs.
+- **Display-Name & Antigravity Orchestrator Normalization (`T2`, `G2`, `G3`):** Added linear `<= 256`-char display space collapse with family-guarded vendor word stripping (resolving `"Alibaba Qwen 4-Max"`, `"Qwen4-Max High"`, `"DeepSeek V4 Pro"`, `"Moonshot v1 8k"`, and aggregator-prefixed `"Alibaba DeepSeek V4 Pro"` while protecting Qwen `-max` from effort-suffix stripping), and unified `<vendor>/<codename>`, `"Orchestrator (<Codename>)"`, and `"gemini-pro-orchestrator-<codename>"` under `resolveProviderCodename` (`match_strategy: "family_inferred"`, including single-lineage non-active fallback for `"Orchestrator (Argon)"` and `"gemini/argon"`).
+
+### Fixed
+- **Undated DeepSeek `MODEL VERSION` Stem Aliases (`T1`, `G1`):** Derived undated `-MMDD` stem aliases in `parseDeepSeekPricingMarkdown()` (`deepseek-v4.1-flash-1017` -> `deepseek-v4.1-flash` on active `deepseek-flash`, resolving `"deepseek-v4.1-flash"` as `exact` and `"dashscope/deepseek-v4.1-flash"` as `normalized`) without modifying public `stripDateSuffix()` or suppressing footnote `(1)` legacy deprecations (`deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`).
+
+### Changed
+- **December 11 Seed Refresh, Active Status Verification & 12-Surface `0.4.0` Sync (`T3`, `G4`, `G6`):** Verified and preserved official `active` lifecycle status for `gpt-6.1-terra`, `deepseek-flash`, `kimi-k3`, and `glm-5.3-flash`, rebuilt `data/seed.json` (`524` models: `304` active, `108` deprecated, `112` retired; `208` events), added `v0.4.0` normalization/ambiguity invariants to `scripts/build-seed.mjs`, aligned `biome.json` schema to `2.6.10`, updated `SECURITY.md` (`0.4.x` supported), and synchronized `CACHE_PACKAGE_VERSION` plus all `12` package surfaces to `0.4.0` with zero modifications to `src/schema/models.ts` or runtime dependencies.
+
 ## [0.3.2] - 2026-12-04
 
 ### Changed

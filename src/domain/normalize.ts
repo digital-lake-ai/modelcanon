@@ -1,8 +1,21 @@
-import type { ModelRecord } from "../schema/models.js";
+import type { ModelRecord, ProviderId } from "../schema/models.js";
 import { compareModelsForListing, MODIFIER_TOKENS, parseModelShape } from "./rank.js";
 
-export const MATCH_STRATEGIES = ["exact", "normalized", "family_inferred", "none"] as const;
+export const MATCH_STRATEGIES = [
+  "exact",
+  "normalized",
+  "family_inferred",
+  "ambiguous",
+  "none",
+] as const;
 export type MatchStrategy = (typeof MATCH_STRATEGIES)[number];
+
+export interface ModelMatchResolution {
+  model: ModelRecord | null;
+  strategy: MatchStrategy;
+  candidates: string[];
+  ambiguousProvider: ProviderId | null;
+}
 
 const KNOWN_VENDOR_PREFIXES = [
   "google/",
@@ -29,7 +42,7 @@ const KNOWN_VENDOR_PREFIXES = [
   "qwen/",
 ];
 
-const VENDOR_PREFIX_TO_PROVIDER: Record<string, string> = {
+const VENDOR_PREFIX_TO_PROVIDER: Record<string, ProviderId> = {
   "google/": "gemini",
   "vertex/": "gemini",
   "vertexai/": "gemini",
@@ -53,7 +66,7 @@ const VENDOR_PREFIX_TO_PROVIDER: Record<string, string> = {
   "qwen/": "qwen",
 };
 
-const SHORT_ALIAS_PROVIDER_MAP: Record<string, string> = {
+const SHORT_ALIAS_PROVIDER_MAP: Record<string, ProviderId> = {
   gemini: "gemini",
   google: "gemini",
   claude: "claude",
@@ -62,6 +75,7 @@ const SHORT_ALIAS_PROVIDER_MAP: Record<string, string> = {
   deepseek: "deepseek",
   kimi: "kimi",
   moonshot: "kimi",
+  "moonshot-ai": "kimi",
   moonshotai: "kimi",
   xai: "xai",
   "x-ai": "xai",
@@ -69,12 +83,56 @@ const SHORT_ALIAS_PROVIDER_MAP: Record<string, string> = {
   zai: "zai",
   "z-ai": "zai",
   zhipu: "zai",
+  "zhipu-ai": "zai",
   zhipuai: "zai",
   glm: "zai",
   qwen: "qwen",
   alibaba: "qwen",
+  "alibaba-cloud": "qwen",
   dashscope: "qwen",
 };
+
+const BARE_HARNESS_NAMES = new Set([
+  "cursor",
+  "antigravity",
+  "claude code",
+  "claude-code",
+  "windsurf",
+  "vs code",
+  "vscode",
+  "copilot",
+  "github copilot",
+  "github-copilot",
+  "cline",
+  "roo code",
+  "roo-code",
+  "aider",
+  "opencode",
+]);
+
+const DISPLAY_VENDOR_WORDS = [
+  "alibaba cloud",
+  "moonshot ai",
+  "zhipu ai",
+  "anthropic",
+  "dashscope",
+  "deepseek",
+  "moonshot",
+  "alibaba",
+  "google",
+  "openai",
+  "zhipu",
+  "z.ai",
+  "x-ai",
+  "xai",
+  "zai",
+] as const;
+
+const ORCHESTRATOR_PAREN_REGEX =
+  /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator\s*\(\s*([a-z0-9._-]+)\s*\)$/;
+const ORCHESTRATOR_HYPHEN_REGEX =
+  /^(?:(?:google|gemini)\/)?gemini-(?:pro-)?orchestrator-([a-z0-9._-]+)$/;
+const BARE_ORCHESTRATOR_REGEX = /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator$/;
 
 const MODEL_FAMILY_PREFIX_REGEX =
   /^(?:gemini-|gemma-|genie-|claude-|gpt-|chatgpt-|codex-|o1|o3|o4|deepseek-|kimi-|moonshot-|grok-|glm-|qwen(?:\d|-)|qwq-)/;
@@ -106,7 +164,7 @@ export function stripDateSuffix(id: string): string {
   return id.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "");
 }
 
-function inferVendorPrefixProvider(rawTrimmedLower: string): string | null {
+function inferVendorPrefixProvider(rawTrimmedLower: string): ProviderId | null {
   for (const [prefix, provider] of Object.entries(VENDOR_PREFIX_TO_PROVIDER)) {
     if (rawTrimmedLower.startsWith(prefix)) {
       return provider;
@@ -122,10 +180,86 @@ function selectUniqueProviderMatch(matches: readonly ModelRecord[]): ModelRecord
   return matches.find((m) => m.status === "active") ?? matches[0];
 }
 
+function collapseSpacesToHyphens(s: string): string {
+  return s.trim().replace(/\s+/g, "-").replace(/-{2,}/g, "-");
+}
+
+function inferFamilyPrefixProvider(id: string): ProviderId | null {
+  if (/^(?:gemini-|gemma-|genie-|lyria-|veo-|imagen-)/.test(id)) return "gemini";
+  if (/^claude-/.test(id)) return "claude";
+  if (/^(?:gpt-|chatgpt-|codex-|o1(?:-|$)|o3(?:-|$)|o4(?:-|$))/.test(id)) return "openai";
+  if (/^deepseek-/.test(id)) return "deepseek";
+  if (/^(?:kimi-|moonshot-)/.test(id)) return "kimi";
+  if (/^grok-/.test(id)) return "xai";
+  if (/^glm-/.test(id)) return "zai";
+  if (/^(?:qwen(?:\d|-)|qwq-)/.test(id)) return "qwen";
+  return null;
+}
+
+function effectiveStatusForRank(model: ModelRecord, now: Date): ModelRecord["status"] {
+  if (model.status === "retired") {
+    return "retired";
+  }
+  if (model.shutdown_date && /^\d{4}-\d{2}-\d{2}$/.test(model.shutdown_date)) {
+    const targetMs = Date.parse(`${model.shutdown_date}T00:00:00Z`);
+    const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    if (Number.isFinite(targetMs) && targetMs <= todayUtcMs) {
+      return "retired";
+    }
+  }
+  return model.status;
+}
+
+function rankAmbiguousCandidates(
+  matches: readonly ModelRecord[],
+  now: Date,
+  explicitProvider?: ProviderId | null,
+): { candidates: string[]; ambiguousProvider: ProviderId | null } {
+  const seen = new Set<string>();
+  const unique: ModelRecord[] = [];
+  for (const m of matches) {
+    const key = `${m.provider}:${m.canonical_id}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(m);
+    }
+  }
+  if (unique.length === 0) {
+    return { candidates: [], ambiguousProvider: null };
+  }
+
+  const active = unique.filter((m) => isEffectiveActive(m, now));
+  const pool = active.length > 0 ? active : unique;
+  const ranked = pool
+    .map((model) => ({ model, effectiveStatus: effectiveStatusForRank(model, now) }))
+    .sort(compareModelsForListing);
+
+  const candidates: string[] = [];
+  const seenIds = new Set<string>();
+  for (const entry of ranked) {
+    if (!seenIds.has(entry.model.canonical_id)) {
+      seenIds.add(entry.model.canonical_id);
+      candidates.push(entry.model.canonical_id);
+      if (candidates.length >= 5) break;
+    }
+  }
+
+  const distinctProviders = new Set(unique.map((m) => m.provider));
+  const ambiguousProvider =
+    explicitProvider !== undefined
+      ? explicitProvider
+      : distinctProviders.size === 1
+        ? ([...distinctProviders][0] ?? null)
+        : null;
+
+  return { candidates, ambiguousProvider };
+}
+
 function findDirectOrAliasMatch(
   rawTrimmedLower: string,
   models: readonly ModelRecord[],
   allowExact = true,
+  onAmbiguous?: (matches: readonly ModelRecord[]) => void,
 ): { model: ModelRecord; strategy: "exact" | "normalized" } | null {
   const hintedProvider = inferVendorPrefixProvider(rawTrimmedLower);
   const searchPool = hintedProvider
@@ -147,7 +281,9 @@ function findDirectOrAliasMatch(
       strategy: !hasPrefix && allowExact ? "exact" : "normalized",
     };
   }
-  if (literalCanonicalMatches.length > 1) return null;
+  if (literalCanonicalMatches.length > 1) {
+    onAmbiguous?.(literalCanonicalMatches);
+  }
 
   // 2. Literal alias match (evaluated before prefix stripping; vendor-prefixed inputs remain "normalized")
   const literalAliasMatches = searchPool.filter((candidate) =>
@@ -160,7 +296,9 @@ function findDirectOrAliasMatch(
       strategy: !hasPrefix && allowExact ? "exact" : "normalized",
     };
   }
-  if (literalAliasMatches.length > 1) return null;
+  if (literalAliasMatches.length > 1) {
+    onAmbiguous?.(literalAliasMatches);
+  }
 
   // 3-4. Vendor-prefix-stripped canonical_id and alias match (always normalized)
   if (hasPrefix) {
@@ -171,7 +309,9 @@ function findDirectOrAliasMatch(
     if (uniqueStrippedCanonical) {
       return { model: uniqueStrippedCanonical, strategy: "normalized" };
     }
-    if (strippedCanonicalMatches.length > 1) return null;
+    if (strippedCanonicalMatches.length > 1) {
+      onAmbiguous?.(strippedCanonicalMatches);
+    }
 
     const strippedAliasMatches = searchPool.filter((candidate) =>
       candidate.aliases.some((alias) => {
@@ -183,7 +323,9 @@ function findDirectOrAliasMatch(
     if (uniqueStrippedAlias) {
       return { model: uniqueStrippedAlias, strategy: "normalized" };
     }
-    if (strippedAliasMatches.length > 1) return null;
+    if (strippedAliasMatches.length > 1) {
+      onAmbiguous?.(strippedAliasMatches);
+    }
   }
 
   // 5. Date-suffix-normalized match (dated <-> undated alias)
@@ -200,6 +342,9 @@ function findDirectOrAliasMatch(
   if (uniqueDateMatch) {
     return { model: uniqueDateMatch, strategy: "normalized" };
   }
+  if (dateNormalizedMatches.length > 1) {
+    onAmbiguous?.(dateNormalizedMatches);
+  }
 
   return null;
 }
@@ -215,9 +360,28 @@ function stripTrailingClientTag(input: string): string {
   return openIdx > 0 ? trimmed.slice(0, openIdx).trim() : trimmed;
 }
 
-function normalizeHarnessNotation(rawTrimmedLower: string): string {
-  const withoutTag = stripTrailingClientTag(rawTrimmedLower);
-  const segments = withoutTag.split("/").filter(Boolean);
+function normalizeDisplaySegment(seg: string): string {
+  const cleanSpaces = seg.trim().replace(/\s+/g, " ");
+  if (!cleanSpaces) return "";
+  for (const vendor of DISPLAY_VENDOR_WORDS) {
+    if (cleanSpaces.startsWith(`${vendor} `)) {
+      const rest = cleanSpaces.slice(vendor.length + 1).trim();
+      if (rest) {
+        const collapsedRest = collapseSpacesToHyphens(rest);
+        if (MODEL_FAMILY_PREFIX_REGEX.test(collapsedRest)) {
+          return collapsedRest;
+        }
+      }
+      break;
+    }
+  }
+  return collapseSpacesToHyphens(cleanSpaces);
+}
+
+function normalizeSegmentsWithHarnessRules(
+  segments: readonly string[],
+  rawFallback: string,
+): string {
   if (segments.length >= 2) {
     const last = segments[segments.length - 1];
     const prev = segments[segments.length - 2];
@@ -229,7 +393,19 @@ function normalizeHarnessNotation(rawTrimmedLower: string): string {
     }
     return stripVendorPrefix(last);
   }
-  return stripVendorPrefix(withoutTag);
+  return stripVendorPrefix(rawFallback);
+}
+
+function normalizeHarnessNotation(rawTrimmedLower: string, allowDisplay: boolean): string {
+  const withoutTag = stripTrailingClientTag(rawTrimmedLower);
+  if (allowDisplay && /\s/.test(withoutTag)) {
+    const rawParts = withoutTag.split("/");
+    const segments = rawParts.map((part) => normalizeDisplaySegment(part)).filter(Boolean);
+    const singleFallback = segments[0] ?? "";
+    return normalizeSegmentsWithHarnessRules(segments, singleFallback);
+  }
+  const segments = withoutTag.split("/").filter(Boolean);
+  return normalizeSegmentsWithHarnessRules(segments, withoutTag);
 }
 
 function isEffectiveActive(model: ModelRecord, now: Date): boolean {
@@ -272,25 +448,36 @@ function compareNonAlphabeticalRankKeys(a: ModelRecord, b: ModelRecord): number 
   return aShape.segmentCount - bShape.segmentCount;
 }
 
-function inferSingleLineageShortAlias(
-  rawTrimmedLower: string,
+function resolveProviderCodename(
+  targetProvider: ProviderId,
+  rawToken: string,
   models: readonly ModelRecord[],
   now: Date,
+  onAmbiguous: (matches: readonly ModelRecord[], explicitProvider?: ProviderId | null) => void,
 ): ModelRecord | null {
-  const withoutTag = stripTrailingClientTag(rawTrimmedLower);
-  const segments = withoutTag.split("/").filter(Boolean);
-  if (segments.length !== 2) return null;
-
-  const targetProvider = SHORT_ALIAS_PROVIDER_MAP[segments[0]];
-  const token = segments[1];
-  if (!targetProvider || !/^[a-z]{3,}$/.test(token) || MODIFIER_TOKENS.has(token)) {
+  const token = rawToken.trim().toLowerCase();
+  if (!/^[a-z]{3,}$/.test(token)) {
     return null;
   }
 
-  const baseCandidates: Array<{ model: ModelRecord; lineageKey: string }> = [];
+  if (MODIFIER_TOKENS.has(token)) {
+    const modifierMatches = models.filter(
+      (m) =>
+        m.provider === targetProvider &&
+        m.canonical_id.toLowerCase().split("-").filter(Boolean).includes(token),
+    );
+    if (modifierMatches.length > 0) {
+      onAmbiguous(modifierMatches, targetProvider);
+    }
+    return null;
+  }
+
+  type BaseCandidate = { model: ModelRecord; lineageKey: string };
+  const activeCandidates: BaseCandidate[] = [];
+  const nonActiveCandidates: BaseCandidate[] = [];
+
   for (const candidate of models) {
-    if ((candidate.provider as string) !== targetProvider) continue;
-    if (!isEffectiveActive(candidate, now)) continue;
+    if (candidate.provider !== targetProvider) continue;
     const idSegs = candidate.canonical_id.toLowerCase().split("-").filter(Boolean);
     if (!idSegs.includes(token)) continue;
 
@@ -298,78 +485,260 @@ function inferSingleLineageShortAlias(
     if (shape.isSnapshot || shape.variantRank !== 0 || shape.isAuxiliary) continue;
 
     const lineageKey = shape.lineageSegments.filter((s) => !MODIFIER_TOKENS.has(s)).join("-");
-    baseCandidates.push({ model: candidate, lineageKey });
+    if (isEffectiveActive(candidate, now)) {
+      activeCandidates.push({ model: candidate, lineageKey });
+    } else {
+      nonActiveCandidates.push({ model: candidate, lineageKey });
+    }
   }
 
-  if (baseCandidates.length === 0) return null;
-  if (new Set(baseCandidates.map((c) => c.lineageKey)).size !== 1) return null;
-
-  const ranked = baseCandidates
-    .map(({ model }) => ({ model, effectiveStatus: "active" as const }))
-    .sort(compareModelsForListing);
-
-  if (
-    ranked.length >= 2 &&
-    compareNonAlphabeticalRankKeys(ranked[0].model, ranked[1].model) === 0
-  ) {
-    return null;
+  if (activeCandidates.length > 0) {
+    if (new Set(activeCandidates.map((c) => c.lineageKey)).size !== 1) {
+      onAmbiguous(
+        activeCandidates.map((c) => c.model),
+        targetProvider,
+      );
+      return null;
+    }
+    const ranked = activeCandidates
+      .map(({ model }) => ({ model, effectiveStatus: "active" as const }))
+      .sort(compareModelsForListing);
+    if (
+      ranked.length >= 2 &&
+      compareNonAlphabeticalRankKeys(ranked[0].model, ranked[1].model) === 0
+    ) {
+      onAmbiguous(
+        ranked.map((r) => r.model),
+        targetProvider,
+      );
+      return null;
+    }
+    return ranked[0]?.model ?? null;
   }
 
-  return ranked[0]?.model ?? null;
+  if (nonActiveCandidates.length > 0) {
+    if (new Set(nonActiveCandidates.map((c) => c.lineageKey)).size !== 1) {
+      onAmbiguous(
+        nonActiveCandidates.map((c) => c.model),
+        targetProvider,
+      );
+      return null;
+    }
+    const ranked = nonActiveCandidates
+      .map(({ model }) => ({ model, effectiveStatus: effectiveStatusForRank(model, now) }))
+      .sort(compareModelsForListing);
+    if (
+      ranked.length >= 2 &&
+      compareNonAlphabeticalRankKeys(ranked[0].model, ranked[1].model) === 0
+    ) {
+      onAmbiguous(
+        ranked.map((r) => r.model),
+        targetProvider,
+      );
+      return null;
+    }
+    return ranked[0]?.model ?? null;
+  }
+
+  return null;
+}
+
+function getGeminiCodenameCandidates(models: readonly ModelRecord[], now: Date): ModelRecord[] {
+  const activeGemini = models.filter((m) => m.provider === "gemini" && isEffectiveActive(m, now));
+  const codenameModels = activeGemini.filter((m) => {
+    const shape = parseModelShape(m.canonical_id);
+    if (shape.isSnapshot || shape.variantRank !== 0 || shape.isAuxiliary) return false;
+    const segs = m.canonical_id.toLowerCase().split("-").filter(Boolean);
+    const lastSeg = segs[segs.length - 1] ?? "";
+    return /^[a-z]{3,}$/.test(lastSeg) && !MODIFIER_TOKENS.has(lastSeg);
+  });
+  return codenameModels.length > 0 ? codenameModels : activeGemini;
+}
+
+function matchedResolution(
+  model: ModelRecord,
+  strategy: "exact" | "normalized" | "family_inferred",
+): ModelMatchResolution {
+  return { model, strategy, candidates: [], ambiguousProvider: null };
 }
 
 export function resolveModelMatchWithStrategy(
   rawModelId: string,
   models: readonly ModelRecord[],
   now: Date = new Date(),
-): { model: ModelRecord | null; strategy: MatchStrategy } {
+): ModelMatchResolution {
   const trimmed = rawModelId.trim().toLowerCase();
   if (!trimmed) {
-    return { model: null, strategy: "none" };
+    return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
   }
 
-  const direct = findDirectOrAliasMatch(trimmed, models);
-  if (direct) return direct;
+  let firstAmbiguity: {
+    matches: readonly ModelRecord[];
+    explicitProvider?: ProviderId | null;
+  } | null = null;
+  const recordAmbiguity = (
+    matches: readonly ModelRecord[],
+    explicitProvider?: ProviderId | null,
+  ): void => {
+    if (!firstAmbiguity && matches.length > 0) {
+      firstAmbiguity = { matches, explicitProvider };
+    }
+  };
 
-  // 4. Exact agnostic harness normalization fallback (tag, provider/segment, effort suffix)
-  const normalized = normalizeHarnessNotation(trimmed);
+  // (A) Direct / literal match on trimmed
+  const direct = findDirectOrAliasMatch(trimmed, models, true, recordAmbiguity);
+  if (direct) {
+    return matchedResolution(direct.model, direct.strategy);
+  }
+
+  const allowDisplay = rawModelId.length <= 256;
+
+  // (B) G3 Orchestrator check (before stripTrailingClientTag, skipped if rawModelId.length > 256)
+  if (allowDisplay) {
+    const parenMatch = ORCHESTRATOR_PAREN_REGEX.exec(trimmed);
+    if (parenMatch) {
+      const token = parenMatch[1];
+      if (BARE_HARNESS_NAMES.has(token)) {
+        recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
+      } else {
+        const resolved = resolveProviderCodename("gemini", token, models, now, recordAmbiguity);
+        if (resolved) {
+          return matchedResolution(resolved, "family_inferred");
+        }
+      }
+    } else {
+      const withoutTagForOrch = stripTrailingClientTag(trimmed);
+      const hyphenMatch = ORCHESTRATOR_HYPHEN_REGEX.exec(withoutTagForOrch);
+      if (hyphenMatch) {
+        const resolved = resolveProviderCodename(
+          "gemini",
+          hyphenMatch[1],
+          models,
+          now,
+          recordAmbiguity,
+        );
+        if (resolved) {
+          return matchedResolution(resolved, "family_inferred");
+        }
+      } else if (BARE_ORCHESTRATOR_REGEX.test(withoutTagForOrch)) {
+        recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
+      }
+    }
+  }
+
+  // (C) stripTrailingClientTag + Bare Harness Guard + G2 Display Space Collapse
+  const withoutTag = stripTrailingClientTag(trimmed);
+  const withoutTagSingleSpaced = allowDisplay ? withoutTag.replace(/\s+/g, " ") : withoutTag;
+  if (BARE_HARNESS_NAMES.has(withoutTagSingleSpaced)) {
+    return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
+  }
+
+  const normalized = normalizeHarnessNotation(trimmed, allowDisplay);
   if (normalized && normalized !== trimmed) {
-    const fromNormalized = findDirectOrAliasMatch(normalized, models, false);
+    const fromNormalized = findDirectOrAliasMatch(normalized, models, false, recordAmbiguity);
     if (fromNormalized) {
-      return { model: fromNormalized.model, strategy: "normalized" };
+      return matchedResolution(fromNormalized.model, "normalized");
     }
   }
 
-  const strippedEffort = normalized.replace(/-(?:minimal|low|medium|high|xhigh|max)$/, "");
+  // (D) Effort suffix strip (with Qwen -max guard) + Qwen hyphen folding
+  const effortSuffixRegex = /^qwen/i.test(normalized)
+    ? /-(?:minimal|low|medium|high|xhigh)$/
+    : /-(?:minimal|low|medium|high|xhigh|max)$/;
+  const strippedEffort = normalized.replace(effortSuffixRegex, "");
   if (strippedEffort && strippedEffort !== normalized) {
-    const fromEffort = findDirectOrAliasMatch(strippedEffort, models, false);
+    const fromEffort = findDirectOrAliasMatch(strippedEffort, models, false, recordAmbiguity);
     if (fromEffort) {
-      return { model: fromEffort.model, strategy: "normalized" };
+      return matchedResolution(fromEffort.model, "normalized");
     }
   }
 
-  // Fold hyphenated numeric Qwen IDs (e.g., qwen-4-max / qwen/4-max / qwen-4-max-high -> qwen4-max)
-  const hintedProvider = inferVendorPrefixProvider(trimmed);
+  const hintedProvider =
+    inferFamilyPrefixProvider(normalized) ?? inferVendorPrefixProvider(trimmed);
   const scopedModels = hintedProvider
     ? models.filter((m) => (m.provider as string) === hintedProvider)
     : models;
   for (const baseCandidate of [normalized, strippedEffort]) {
     const qwenFolded = foldQwenGenerationHyphen(baseCandidate);
     if (qwenFolded && qwenFolded !== baseCandidate) {
-      const fromQwenFold = findDirectOrAliasMatch(qwenFolded, scopedModels, false);
+      const fromQwenFold = findDirectOrAliasMatch(qwenFolded, scopedModels, false, recordAmbiguity);
       if (fromQwenFold) {
-        return { model: fromQwenFold.model, strategy: "normalized" };
+        return matchedResolution(fromQwenFold.model, "normalized");
       }
     }
   }
 
-  // 5. Dynamic single-lineage <provider>/<token> resolution (rejecting ambiguous modifiers)
-  const inferred = inferSingleLineageShortAlias(trimmed, models, now);
-  if (inferred) {
-    return { model: inferred, strategy: "family_inferred" };
+  // (E) Unified <vendor>/<codename> short-alias resolution
+  const slashSegments =
+    allowDisplay && /\s/.test(withoutTag)
+      ? withoutTag
+          .split("/")
+          .map((part) => normalizeDisplaySegment(part))
+          .filter(Boolean)
+      : withoutTag.split("/").filter(Boolean);
+  if (slashSegments.length === 2) {
+    const targetProvider = SHORT_ALIAS_PROVIDER_MAP[slashSegments[0]];
+    if (targetProvider) {
+      const inferred = resolveProviderCodename(
+        targetProvider,
+        slashSegments[1],
+        models,
+        now,
+        recordAmbiguity,
+      );
+      if (inferred) {
+        return matchedResolution(inferred, "family_inferred");
+      }
+    }
   }
 
-  return { model: null, strategy: "none" };
+  // (F) Ambiguity emission
+  if (!firstAmbiguity) {
+    const vendorTarget =
+      SHORT_ALIAS_PROVIDER_MAP[normalized] ?? SHORT_ALIAS_PROVIDER_MAP[withoutTagSingleSpaced];
+    if (vendorTarget) {
+      const providerModels = models.filter((m) => m.provider === vendorTarget);
+      recordAmbiguity(providerModels, vendorTarget);
+    }
+  }
+
+  if (!firstAmbiguity) {
+    const prefixStems = [...new Set([strippedEffort, normalized])].filter(
+      (stem) => stem.includes("-") || /\d/.test(stem),
+    );
+    for (const stem of prefixStems) {
+      const stemPrefix = `${stem}-`;
+      const scopeProvider = inferFamilyPrefixProvider(stem) ?? inferVendorPrefixProvider(trimmed);
+      const pool = scopeProvider ? models.filter((m) => m.provider === scopeProvider) : models;
+      const prefixMatches = pool.filter((candidate) => {
+        if (candidate.canonical_id.toLowerCase().startsWith(stemPrefix)) {
+          return true;
+        }
+        return candidate.aliases.some((alias) => stripVendorPrefix(alias).startsWith(stemPrefix));
+      });
+      if (prefixMatches.length > 0) {
+        recordAmbiguity(prefixMatches, scopeProvider ?? undefined);
+        break;
+      }
+    }
+  }
+
+  if (firstAmbiguity) {
+    const resolvedAmbiguity: {
+      matches: readonly ModelRecord[];
+      explicitProvider?: ProviderId | null;
+    } = firstAmbiguity;
+    const { candidates, ambiguousProvider } = rankAmbiguousCandidates(
+      resolvedAmbiguity.matches,
+      now,
+      resolvedAmbiguity.explicitProvider,
+    );
+    if (candidates.length > 0) {
+      return { model: null, strategy: "ambiguous", candidates, ambiguousProvider };
+    }
+  }
+
+  return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
 }
 
 export function resolveModelMatch(
