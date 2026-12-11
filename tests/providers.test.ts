@@ -611,4 +611,89 @@ describe("Provider registry and 5 official adapters", () => {
       models_affected: ["gpt-6-astra"],
     });
   });
+
+  it("strips active-owned aliases from non-active records per provider without cross-provider stripping (C4 / #35)", async () => {
+    const c4Result = await ingestFullCatalog({
+      now: () => new Date("2026-11-26T08:00:00Z"),
+      fetchImpl: async (input) => {
+        const u = new URL(String(input));
+        if (u.hostname === "models.dev") {
+          return new Response(
+            JSON.stringify({
+              deepseek: {
+                models: {
+                  "deepseek-flash": {
+                    id: "deepseek-flash",
+                    canonical_model_id: "deepseek/deepseek-v4.1-flash-1017",
+                  },
+                  "deepseek-v4-flash": {
+                    id: "deepseek-v4-flash",
+                    canonical_model_id: "deepseek/deepseek-v4.1-flash-1017",
+                  },
+                  "deepseek-v4-flash-vision-exp": {
+                    id: "deepseek-v4-flash-vision-exp",
+                    canonical_model_id: "deepseek/deepseek-v4.1-flash-1017",
+                  },
+                },
+              },
+              alibaba: {
+                models: {
+                  "qwen-legacy-1": {
+                    id: "qwen-legacy-1",
+                    status: "deprecated",
+                    canonical_model_id: "deepseek/deepseek-v4.1-flash-1017",
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (
+          u.hostname === "raw.githubusercontent.com" &&
+          u.pathname.endsWith("/model_prices_and_context_window.json")
+        ) {
+          return new Response(
+            JSON.stringify({
+              "deepseek/deepseek-v4-flash": {
+                litellm_provider: "deepseek",
+                max_input_tokens: 128000,
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (u.hostname === "api-docs.deepseek.com" && u.pathname.endsWith("/pricing.md")) {
+          return new Response(fixture("deepseek-pricing.sample.md"), { status: 200 });
+        }
+        return new Response("", { status: 404 });
+      },
+    });
+
+    const dsFlash = c4Result.snapshot.models.find(
+      (m) => m.provider === "deepseek" && m.canonical_id === "deepseek-flash",
+    );
+    const dsV4Flash = c4Result.snapshot.models.find(
+      (m) => m.provider === "deepseek" && m.canonical_id === "deepseek-v4-flash",
+    );
+    const dsV4FlashVision = c4Result.snapshot.models.find(
+      (m) => m.provider === "deepseek" && m.canonical_id === "deepseek-v4-flash-vision-exp",
+    );
+    const qwenLegacy = c4Result.snapshot.models.find(
+      (m) => m.provider === "qwen" && m.canonical_id === "qwen-legacy-1",
+    );
+
+    expect(dsFlash?.status).toBe("active");
+    expect(dsFlash?.aliases).toContain("deepseek/deepseek-v4.1-flash-1017");
+
+    expect(dsV4Flash?.status).toBe("deprecated");
+    expect(dsV4Flash?.aliases).not.toContain("deepseek/deepseek-v4.1-flash-1017");
+    expect(dsV4Flash?.aliases).toContain("deepseek/deepseek-v4-flash");
+
+    expect(dsV4FlashVision?.status).toBe("deprecated");
+    expect(dsV4FlashVision?.aliases).not.toContain("deepseek/deepseek-v4.1-flash-1017");
+
+    expect(qwenLegacy?.status).toBe("deprecated");
+    expect(qwenLegacy?.aliases).toContain("deepseek/deepseek-v4.1-flash-1017");
+  });
 });
