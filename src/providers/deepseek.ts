@@ -17,8 +17,15 @@ import type { HttpCacheMetadata } from "../store/cache.js";
 export const DEEPSEEK_PRICING_MD_URL = "https://api-docs.deepseek.com/quick_start/pricing.md";
 export const DEEPSEEK_UPDATES_MD_URL = "https://api-docs.deepseek.com/updates.md";
 
+const MMDD_VERSION_SUFFIX_REGEX = /-(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
+
 function parseDeepSeekPricingMarkdown(pricingMd: string): ProviderModelPatch[] {
-  const activeCols: Array<{ colIdx: number; id: string; aliases: Set<string> }> = [];
+  const activeCols: Array<{
+    colIdx: number;
+    id: string;
+    aliases: Set<string>;
+    derivedAliases: Set<string>;
+  }> = [];
   let inModelTable = false;
 
   for (const rawLine of pricingMd.split(/\r?\n/)) {
@@ -48,7 +55,12 @@ function parseDeepSeekPricingMarkdown(pricingMd: string): ProviderModelPatch[] {
           allowedPrefixes: /^deepseek-/i,
         })[0];
         if (modelId && !activeCols.some((c) => c.id === modelId)) {
-          activeCols.push({ colIdx, id: modelId, aliases: new Set<string>() });
+          activeCols.push({
+            colIdx,
+            id: modelId,
+            aliases: new Set<string>(),
+            derivedAliases: new Set<string>(),
+          });
         }
       }
       continue;
@@ -63,28 +75,28 @@ function parseDeepSeekPricingMarkdown(pricingMd: string): ProviderModelPatch[] {
         if (versionId && versionId !== col.id) {
           col.aliases.add(versionId);
         }
+        if (versionId && MMDD_VERSION_SUFFIX_REGEX.test(versionId)) {
+          const stem = versionId.replace(MMDD_VERSION_SUFFIX_REGEX, "");
+          if (stem) {
+            col.derivedAliases.add(stem);
+          }
+        }
       }
     }
   }
 
-  const patches: ProviderModelPatch[] = [];
+  // Never include derivedAliases here so derived stems never suppress footnote (1) legacy patches
   const activeAndAliasIds = new Set<string>();
   for (const col of activeCols) {
     activeAndAliasIds.add(col.id);
     for (const alias of col.aliases) {
       activeAndAliasIds.add(alias);
     }
-    patches.push({
-      canonical_id: col.id,
-      provider: "deepseek",
-      authority: "explicit",
-      aliases: [...col.aliases],
-      status: "active",
-      official_url: DEEPSEEK_PRICING_MD_URL,
-    });
   }
 
   // Footnote (1): legacy names still accepted via automatic routing
+  const legacyPatches: ProviderModelPatch[] = [];
+  const emittedLegacyIds = new Set<string>();
   for (const rawLine of pricingMd.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (!/legacy\s+names?\b/i.test(trimmed) || !/\bare\s+still\s+accepted\b/i.test(trimmed)) {
@@ -101,7 +113,8 @@ function parseDeepSeekPricingMarkdown(pricingMd: string): ProviderModelPatch[] {
 
     for (const legacyId of legacyIds) {
       if (activeAndAliasIds.has(legacyId)) continue;
-      patches.push({
+      emittedLegacyIds.add(legacyId);
+      legacyPatches.push({
         canonical_id: legacyId,
         provider: "deepseek",
         authority: "explicit",
@@ -114,6 +127,23 @@ function parseDeepSeekPricingMarkdown(pricingMd: string): ProviderModelPatch[] {
       });
     }
   }
+
+  const patches: ProviderModelPatch[] = [];
+  for (const col of activeCols) {
+    const filteredDerived = [...col.derivedAliases].filter(
+      (stem) =>
+        stem !== col.id && !activeCols.some((c) => c.id === stem) && !emittedLegacyIds.has(stem),
+    );
+    patches.push({
+      canonical_id: col.id,
+      provider: "deepseek",
+      authority: "explicit",
+      aliases: [...new Set([...col.aliases, ...filteredDerived])],
+      status: "active",
+      official_url: DEEPSEEK_PRICING_MD_URL,
+    });
+  }
+  patches.push(...legacyPatches);
 
   return patches;
 }

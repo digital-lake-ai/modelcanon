@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { resolveModelMatch, resolveModelMatchWithStrategy } from "../src/domain/normalize.js";
 import { parseLiteLlmChangelogRss } from "../src/enrichers/litellm.js";
 import { parseClaudeDeprecations } from "../src/providers/claude.js";
 import { parseDeepSeekDocs } from "../src/providers/deepseek.js";
@@ -107,7 +108,7 @@ describe("Provider registry and 5 official adapters", () => {
     expect(dsFlash).toMatchObject({
       authority: "explicit",
       status: "active",
-      aliases: ["deepseek-v4.1-flash-1017"],
+      aliases: ["deepseek-v4.1-flash-1017", "deepseek-v4.1-flash"],
     });
     expect(dsPro).toMatchObject({
       authority: "explicit",
@@ -146,6 +147,27 @@ describe("Provider registry and 5 official adapters", () => {
       replacement_id: "deepseek-flash",
       official_url: "https://api-docs.deepseek.com/quick_start/pricing.md",
     });
+
+    const dsSyntheticCollision = parseDeepSeekDocs(
+      [
+        "| MODEL | deepseek-flash(1) |",
+        "| --- | --- |",
+        "| MODEL VERSION | DeepSeek-V4-Flash-1017 |",
+        "",
+        "(1) Use `deepseek-flash` as the model name. The legacy names `deepseek-v4-flash` are still accepted.",
+      ].join("\n"),
+      "",
+      "2026-11-26T08:00:00Z",
+    );
+    expect(
+      dsSyntheticCollision.models.find((m) => m.canonical_id === "deepseek-v4-flash"),
+    ).toMatchObject({
+      status: "deprecated",
+      replacement_id: "deepseek-flash",
+    });
+    expect(
+      dsSyntheticCollision.models.find((m) => m.canonical_id === "deepseek-flash")?.aliases,
+    ).toEqual(["deepseek-v4-flash-1017"]);
 
     const kimi = parseKimiDocs(
       "- [Kimi K3.1 Pro](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart.md): Kimi K3.1 Pro (`kimi-k3.1-pro`) with 1M context.\n- [Kimi API Docs](https://platform.kimi.ai/docs/guide/kimi-api.md): Guide.",
@@ -294,6 +316,27 @@ describe("Provider registry and 5 official adapters", () => {
     expect(result.snapshot.models.some((m) => m.canonical_id === "deepseek-v4.1-flash-1017")).toBe(
       false,
     );
+    expect(
+      resolveModelMatch(
+        "deepseek-v4.1-flash",
+        result.snapshot.models,
+        new Date("2026-11-26T08:00:00Z"),
+      )?.canonical_id,
+    ).toBe("deepseek-flash");
+    const dsUndatedExact = resolveModelMatchWithStrategy(
+      "deepseek-v4.1-flash",
+      result.snapshot.models,
+      new Date("2026-11-26T08:00:00Z"),
+    );
+    expect(dsUndatedExact.model?.canonical_id).toBe("deepseek-flash");
+    expect(dsUndatedExact.strategy).toBe("exact");
+    const dsUndatedNormalized = resolveModelMatchWithStrategy(
+      "dashscope/deepseek-v4.1-flash",
+      result.snapshot.models,
+      new Date("2026-11-26T08:00:00Z"),
+    );
+    expect(dsUndatedNormalized.model?.canonical_id).toBe("deepseek-flash");
+    expect(dsUndatedNormalized.strategy).toBe("normalized");
     expect(
       result.snapshot.models.find((m) => m.canonical_id === "qwen4-max-preview")?.source_origin,
     ).toBe("live_verified");
