@@ -1,0 +1,40 @@
+{
+  "$schema": "https://lognexus.digital-lake.ai/schemas/git-note-v1.json",
+  "generator": "LogNexus",
+  "version": "1.6.5",
+  "timestamp": "2026-12-11T08:50:23.962Z",
+  "issue": {
+    "id": 36,
+    "title": "feat(normalize,mcp): add ambiguous match_strategy with candidates, display/orchestrator normalization, and DeepSeek undated alias (v0.4.0)",
+    "tier": "tier-2"
+  },
+  "subtask": {
+    "id": "T2",
+    "title": "Add display/orchestrator normalization and ambiguous match_strategy with candidates",
+    "status": "completed",
+    "contract": {
+      "allowedFiles": [
+        "src/domain/normalize.ts",
+        "src/domain/query.ts",
+        "src/mcp/tools.ts",
+        "tests/normalize.test.ts",
+        "tests/mcp-server.test.ts"
+      ],
+      "forbiddenFiles": [
+        "src/schema/models.ts",
+        "Dockerfile",
+        "server.json",
+        "smithery.yaml",
+        "package.json"
+      ],
+      "decisionBudget": "none",
+      "verificationCmd": "npx vitest run tests/normalize.test.ts tests/mcp-server.test.ts; npx biome check --error-on-warnings src/domain/normalize.ts src/domain/query.ts src/mcp/tools.ts tests/normalize.test.ts tests/mcp-server.test.ts",
+      "assignee": "gemini/4-hydrogen (antigravity)",
+      "isolation": "subagent"
+    },
+    "durationSec": 334
+  },
+  "tier": "tier-2",
+  "tierExplicit": false,
+  "author": "gemini/4-hydrogen (antigravity)"
+}
