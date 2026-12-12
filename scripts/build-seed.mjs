@@ -290,6 +290,10 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     ["Alibaba Qwen 4-Max", "qwen4-max", "normalized"],
     ["Orchestrator (Neon)", "gemini-4-neon", "family_inferred"],
     ["Orchestrator (Argon)", "gemini-4-argon", "family_inferred"],
+    ["Claude Sonnet 5.5", "claude-sonnet-5-5", "normalized"],
+    ["Claude Opus 5.5 High", "claude-opus-5-5", "normalized"],
+    ["Claude 3.7 Sonnet", "claude-3-7-sonnet-20250219", "normalized"],
+    ["Claude 2.1", "claude-2.1", "normalized"],
   ];
   for (const [query, expectedCanon, expectedStrategy] of normChecks) {
     const res = auditModelId(snapshot, query, snapNow);
@@ -313,6 +317,21 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       `auditModelId('google/gemini (antigravity)') expected ambiguous gemini result with 1..5 candidates, got ${JSON.stringify({ canonical_id: ambigRes.canonical_id, match_strategy: ambigRes.match_strategy, provider: ambigRes.provider, candidates: ambigRes.candidates })}.`,
     );
   }
+  for (const query of ["Claude 5.5", "claude/5.5"]) {
+    const claudeBareGenRes = auditModelId(snapshot, query, snapNow);
+    if (
+      claudeBareGenRes.canonical_id !== null ||
+      claudeBareGenRes.match_strategy !== "ambiguous" ||
+      claudeBareGenRes.provider !== "claude" ||
+      !claudeBareGenRes.candidates.includes("claude-opus-5-5") ||
+      !claudeBareGenRes.candidates.includes("claude-sonnet-5-5")
+    ) {
+      throw invariantError(
+        "PINNED",
+        `auditModelId('${query}') expected ambiguous claude result including claude-opus-5-5 and claude-sonnet-5-5, got ${JSON.stringify({ canonical_id: claudeBareGenRes.canonical_id, match_strategy: claudeBareGenRes.match_strategy, provider: claudeBareGenRes.provider, candidates: claudeBareGenRes.candidates })}.`,
+      );
+    }
+  }
   const noneRes = auditModelId(snapshot, "Cursor", snapNow);
   if (
     noneRes.canonical_id !== null ||
@@ -324,6 +343,20 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       "PINNED",
       `auditModelId('Cursor') expected none result with empty candidates, got ${JSON.stringify({ canonical_id: noneRes.canonical_id, match_strategy: noneRes.match_strategy, provider: noneRes.provider, candidates: noneRes.candidates })}.`,
     );
+  }
+  for (const plan of ["Claude Max", "ChatGPT Plus"]) {
+    const planRes = auditModelId(snapshot, plan, snapNow);
+    if (
+      planRes.canonical_id !== null ||
+      planRes.match_strategy !== "none" ||
+      planRes.provider !== null ||
+      planRes.candidates.length !== 0
+    ) {
+      throw invariantError(
+        "PINNED",
+        `auditModelId('${plan}') expected none billing-plan exclusion with empty candidates, got ${JSON.stringify({ canonical_id: planRes.canonical_id, match_strategy: planRes.match_strategy, provider: planRes.provider, candidates: planRes.candidates })}.`,
+      );
+    }
   }
 
   // Invariant 7 (DeepSeek official pricing.md specs & legacy redirect record)
@@ -370,6 +403,54 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     throw invariantError(
       "PINNED",
       `deepseek-v4-flash must be non-active with replacement_id='deepseek-flash'.`,
+    );
+  }
+
+  // Invariant 8 (Per-provider active-alias isolation on non-active records)
+  const activeOwnedByProvider = new Map();
+  for (const model of snapshot.models) {
+    if (model.status !== "active") continue;
+    let owned = activeOwnedByProvider.get(model.provider);
+    if (!owned) {
+      owned = new Set();
+      activeOwnedByProvider.set(model.provider, owned);
+    }
+    owned.add(model.canonical_id.toLowerCase());
+    for (const alias of model.aliases) {
+      owned.add(alias.toLowerCase());
+    }
+  }
+  for (const model of snapshot.models) {
+    if (model.status === "active" || model.aliases.length === 0) continue;
+    const owned = activeOwnedByProvider.get(model.provider);
+    if (!owned) continue;
+    for (const alias of model.aliases) {
+      if (owned.has(alias.toLowerCase())) {
+        throw invariantError(
+          "DRIFT",
+          `non-active model '${model.provider}:${model.canonical_id}' (${model.status}) retains active-owned alias '${alias}'.`,
+        );
+      }
+    }
+  }
+  for (const dsLegacyId of ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]) {
+    const rec = snapshot.models.find(
+      (m) => m.provider === "deepseek" && m.canonical_id === dsLegacyId,
+    );
+    if (rec?.aliases.includes("deepseek/deepseek-v4.1-flash-1017")) {
+      throw invariantError(
+        "DRIFT",
+        `DeepSeek legacy model '${dsLegacyId}' must not retain 'deepseek/deepseek-v4.1-flash-1017'.`,
+      );
+    }
+  }
+  const daybreakBlue = snapshot.models.find(
+    (m) => m.provider === "openai" && m.canonical_id === "gpt-daybreak-blue-latest",
+  );
+  if (daybreakBlue?.aliases.includes("openai/gpt-5.6-sol")) {
+    throw invariantError(
+      "DRIFT",
+      `OpenAI model 'gpt-daybreak-blue-latest' must not retain 'openai/gpt-5.6-sol'.`,
     );
   }
 

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-11
+
+### Fixed
+- **Dotted Claude Display Version Folding & Tier-Less Generation Ambiguity (`T1`, `#38`):** Added linear `foldClaudeVersionDots()` across `normalized` and `strippedEffort` stems (resolving `"Claude Opus 5.5"`, `"Claude Sonnet 5.5"`, `"claude-sonnet-5.5"`, `"Claude Opus 5.5 High"`, `"Claude 3.7 Sonnet"`, and `"Claude Opus 4.1"` as `match_strategy: "normalized"` while preserving literal dotted legacy IDs `"Claude 2.1"` and `"Claude Instant 1.2"`), added pure segment-based `matchesClaudeBareGeneration()` after prefix checks so tier-less generation strings (`"Claude 5.5"`, `"claude/5.5"`, `"Claude 4.8"`, `"Claude 4.5"`, `"Claude 2"`) return `match_strategy: "ambiguous"` with ranked `claude` `candidates`, and added explicit `BILLING_PLAN_LABELS` guards (`"Claude Max"`, `"Claude Pro"`, `"ChatGPT Plus"`, `"ChatGPT Pro"`, `"Gemini Advanced"` -> `match_strategy: "none"`, `candidates: []`).
+- **Per-Provider Active Alias Isolation on Non-Active Records (`T2`, `#35`):** Filtered active-owned `canonical_id` and `aliases` out of non-active (`deprecated` / `retired`) records of the same provider in `ingestFullCatalog()`, eliminating `3` leaked aggregator aliases (`"deepseek/deepseek-v4.1-flash-1017"` on deprecated `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp`, plus `"openai/gpt-5.6-sol"` on deprecated `gpt-daybreak-blue-latest`) with zero resolution changes.
+
+### Changed
+- **Seed Integrity Invariants & 12-Surface `0.4.1` Sync (`T3`):** Added `v0.4.1` Claude display/ambiguity, billing-plan, and per-provider alias-isolation invariants to `scripts/build-seed.mjs`, rebuilt `data/seed.json` (`524` models: `304` active, `108` deprecated, `112` retired; `208` events), and synchronized `CACHE_PACKAGE_VERSION` plus all `12` package surfaces to `0.4.1` with zero changes to `src/schema/models.ts`, `src/mcp/tools.ts`, or dependencies.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
