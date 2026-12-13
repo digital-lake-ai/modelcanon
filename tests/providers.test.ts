@@ -796,4 +796,69 @@ describe("Provider registry and 5 official adapters", () => {
     });
     expect(depParsed.events.some((e) => e.id.includes("_dep_"))).toBe(false);
   });
+
+  it("prevents sibling active or deprecated records from hijacking another active canonical_id via aggregator aliases (T4)", async () => {
+    const hijackResult = await ingestFullCatalog({
+      now: () => new Date("2026-12-13T08:00:00Z"),
+      fetchImpl: async (input) => {
+        const u = new URL(String(input));
+        if (u.hostname === "models.dev") {
+          return new Response(
+            JSON.stringify({
+              openai: {
+                models: {
+                  "gpt-5.6": {
+                    id: "gpt-5.6",
+                    canonical_model_id: "openai/gpt-5.6-sol",
+                  },
+                  "gpt-5.6-sol": {
+                    id: "gpt-5.6-sol",
+                    canonical_model_id: "openai/gpt-5.6-sol",
+                  },
+                  "gpt-daybreak-red-latest": {
+                    id: "gpt-daybreak-red-latest",
+                    status: "deprecated",
+                    canonical_model_id: "openai/gpt-5.6-cyber",
+                  },
+                  "gpt-5.6-cyber": {
+                    id: "gpt-5.6-cyber",
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response("", { status: 404 });
+      },
+    });
+
+    const gpt56 = hijackResult.snapshot.models.find(
+      (m) => m.provider === "openai" && m.canonical_id === "gpt-5.6",
+    );
+    const gpt56Sol = hijackResult.snapshot.models.find(
+      (m) => m.provider === "openai" && m.canonical_id === "gpt-5.6-sol",
+    );
+    const daybreakRed = hijackResult.snapshot.models.find(
+      (m) => m.provider === "openai" && m.canonical_id === "gpt-daybreak-red-latest",
+    );
+
+    expect(gpt56?.aliases).not.toContain("openai/gpt-5.6-sol");
+    expect(gpt56Sol?.aliases).toContain("openai/gpt-5.6-sol");
+    expect(daybreakRed?.aliases).not.toContain("openai/gpt-5.6-cyber");
+
+    const now = new Date("2026-12-13T08:00:00Z");
+    expect(
+      resolveModelMatchWithStrategy("openai/gpt-5.6-sol", hijackResult.snapshot.models, now),
+    ).toMatchObject({
+      model: { canonical_id: "gpt-5.6-sol" },
+      strategy: "normalized",
+    });
+    expect(
+      resolveModelMatchWithStrategy("openai/gpt-5.6-cyber", hijackResult.snapshot.models, now),
+    ).toMatchObject({
+      model: { canonical_id: "gpt-5.6-cyber" },
+      strategy: "normalized",
+    });
+  });
 });

@@ -1,3 +1,4 @@
+import { stripVendorPrefix } from "../domain/normalize.js";
 import { fetchLiteLlmEnrichment } from "../enrichers/litellm.js";
 import { fetchModelsDevCatalog } from "../enrichers/models-dev.js";
 import { fetchNativeProviderModels } from "../enrichers/native-models.js";
@@ -833,29 +834,50 @@ export async function ingestFullCatalog(options?: {
     throw new Error("All upstream catalog sources failed or returned empty data");
   }
 
+  const activeCanonicalByProvider = new Map<ProviderId, Set<string>>();
   const activeOwnedByProvider = new Map<ProviderId, Set<string>>();
   for (const model of modelMap.values()) {
     if (model.status !== "active") continue;
+    const canonLower = model.canonical_id.toLowerCase();
+    let canons = activeCanonicalByProvider.get(model.provider);
+    if (!canons) {
+      canons = new Set<string>();
+      activeCanonicalByProvider.set(model.provider, canons);
+    }
+    canons.add(canonLower);
+
     let owned = activeOwnedByProvider.get(model.provider);
     if (!owned) {
       owned = new Set<string>();
       activeOwnedByProvider.set(model.provider, owned);
     }
-    owned.add(model.canonical_id.toLowerCase());
+    owned.add(canonLower);
     for (const alias of model.aliases) {
       owned.add(alias.toLowerCase());
     }
   }
 
   const dedupedModels = [...modelMap.values()].map((model) => {
-    if (model.status === "active" || model.aliases.length === 0) {
+    if (model.aliases.length === 0) {
       return model;
     }
+    const activeCanons = activeCanonicalByProvider.get(model.provider);
     const owned = activeOwnedByProvider.get(model.provider);
-    if (!owned) {
+    if (!activeCanons && !owned) {
       return model;
     }
-    const filteredAliases = model.aliases.filter((alias) => !owned.has(alias.toLowerCase()));
+    const selfCanon = model.canonical_id.toLowerCase();
+    const filteredAliases = model.aliases.filter((alias) => {
+      const aliasLower = alias.toLowerCase();
+      const bareAlias = stripVendorPrefix(aliasLower);
+      if (bareAlias !== selfCanon && activeCanons?.has(bareAlias)) {
+        return false;
+      }
+      if (model.status !== "active" && owned?.has(aliasLower)) {
+        return false;
+      }
+      return true;
+    });
     return filteredAliases.length === model.aliases.length
       ? model
       : { ...model, aliases: filteredAliases };
