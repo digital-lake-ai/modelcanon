@@ -7,7 +7,7 @@ import { parseDeepSeekDocs } from "../src/providers/deepseek.js";
 import { parseGeminiDeprecations } from "../src/providers/gemini.js";
 import { parseKimiDocs } from "../src/providers/kimi.js";
 import { parseOpenAiDeprecations, parseOpenAiModels } from "../src/providers/openai.js";
-import { parseQwenDocs } from "../src/providers/qwen.js";
+import { parseQwenDocs, QWEN_DEPRECIATION_MD_URL } from "../src/providers/qwen.js";
 import { parseXaiDocs } from "../src/providers/xai.js";
 import { parseZaiDocs } from "../src/providers/zai.js";
 import {
@@ -752,5 +752,48 @@ describe("Provider registry and 5 official adapters", () => {
     expect(gpt6ChangelogEvents[1]?.models_affected).not.toContain("gpt-6.1");
     expect(gpt6ChangelogEvents[1]?.models_affected).not.toContain("gpt-6");
     expect(gpt6ChangelogEvents[1]?.models_affected).toContain("gpt-6.3-astra-healthcare");
+  });
+
+  it("ingests Alibaba model-depreciation.md lifecycle tables while preserving non-US regional active models (R2)", () => {
+    const depParsed = parseQwenDocs(
+      '<CardGroup cols={3}><Card title="qwen3.6-flash">Fast</Card><Card title="qwen-max">Legacy</Card></CardGroup>',
+      '<Tabs><Tab title="Singapore">\n### 2026-11-16\n#### qwen4-max-preview\nPreview Qwen 4 release.\n</Tab></Tabs>',
+      "",
+      "2026-12-13T08:00:00Z",
+      [
+        "## Planned offline models",
+        "| Date | Model ID | Announcement |",
+        "| --- | --- | --- |",
+        '| <span className="retirement-date">March 1, 2027 (UTC+8)</span> | qwen-max, qwen3.6-flash (US deployment mode in US East (Virginia) only) | [Notice](https://www.alibabacloud.com/en/notice/detail?_p_lc=1&id=2345) |',
+        "",
+        "## Retired models",
+        "| Date | Model ID | Announcement |",
+        "| --- | --- | --- |",
+        '| <span className="retirement-date">November 25, 2026</span> | qwen4-max-preview (requests using the original model ID are automatically routed to qwen4-max) | [Notice](https://www.alibabacloud.com/en/notice/detail?_p_lc=1&id=2074) |',
+        '| <span className="retirement-date">October 10, 2026</span> | qwen-plus-legacy | [Notice](https://www.alibabacloud.com/en/notice/detail?_p_lc=1&id=1841) |',
+      ].join("\n"),
+    );
+
+    expect(depParsed.models.find((m) => m.canonical_id === "qwen-max")).toMatchObject({
+      status: "deprecated",
+      shutdown_date: "2027-03-01",
+      replacement_id: null,
+      official_url: QWEN_DEPRECIATION_MD_URL,
+    });
+    expect(depParsed.models.find((m) => m.canonical_id === "qwen3.6-flash")).toMatchObject({
+      status: "active",
+    });
+    expect(depParsed.models.find((m) => m.canonical_id === "qwen4-max-preview")).toMatchObject({
+      status: "retired",
+      shutdown_date: "2026-11-25",
+      replacement_id: "qwen4-max",
+      official_url: QWEN_DEPRECIATION_MD_URL,
+    });
+    expect(depParsed.models.find((m) => m.canonical_id === "qwen-plus-legacy")).toMatchObject({
+      status: "retired",
+      shutdown_date: "2026-10-10",
+      createIfMissing: false,
+    });
+    expect(depParsed.events.some((e) => e.id.includes("_dep_"))).toBe(false);
   });
 });
