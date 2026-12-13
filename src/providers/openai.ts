@@ -15,7 +15,41 @@ import type { HttpCacheMetadata } from "../store/cache.js";
 
 export const OPENAI_DEPRECATIONS_URL = "https://developers.openai.com/api/docs/deprecations.md";
 export const OPENAI_CHANGELOG_URL = "https://developers.openai.com/api/docs/changelog.md";
+export const OPENAI_MODELS_URL = "https://developers.openai.com/api/docs/models.md";
 export const OPENAI_RSS_URL = "https://openai.com/news/rss.xml";
+
+const OPENAI_MODEL_LINK_REGEX =
+  /^\s*-\s*\[([^\]]{1,80})\]\(\/api\/docs\/models\/([a-z0-9._-]{1,80})\.md\)/i;
+
+export function parseOpenAiModels(
+  markdown: string,
+  nonActiveIds: ReadonlySet<string> = new Set(),
+): ProviderModelPatch[] {
+  const byId = new Map<string, ProviderModelPatch>();
+
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const match = OPENAI_MODEL_LINK_REGEX.exec(rawLine);
+    if (!match) continue;
+
+    const displayName = match[1].trim();
+    const id = match[2].trim().toLowerCase();
+    if (!id || nonActiveIds.has(id)) continue;
+    if (/^omni-moderation/i.test(id) || /^gpt-oss-/i.test(id)) continue;
+
+    if (!byId.has(id)) {
+      byId.set(id, {
+        canonical_id: id,
+        provider: "openai",
+        authority: "explicit",
+        display_name: displayName,
+        status: "active",
+        official_url: OPENAI_MODELS_URL,
+      });
+    }
+  }
+
+  return [...byId.values()];
+}
 
 export function parseOpenAiDeprecations(
   markdown: string,
@@ -105,13 +139,13 @@ export function parseOpenAiDeprecations(
 export const openaiAdapter: ProviderAdapter = {
   id: "openai",
   displayName: "OpenAI",
-  primaryUrls: [OPENAI_DEPRECATIONS_URL, OPENAI_CHANGELOG_URL, OPENAI_RSS_URL],
+  primaryUrls: [OPENAI_DEPRECATIONS_URL, OPENAI_CHANGELOG_URL, OPENAI_MODELS_URL, OPENAI_RSS_URL],
   async ingest(options): Promise<ProviderIngestionResult> {
     const now = options?.now ? options.now() : new Date();
     const detectedAt = now.toISOString();
     const sources: Record<string, HttpCacheMetadata> = {};
 
-    const [depRes, chgRes] = await Promise.allSettled([
+    const [depRes, chgRes, modelsRes] = await Promise.allSettled([
       fetchResource(OPENAI_DEPRECATIONS_URL, {
         accept: "text/markdown, text/plain",
         maxBytes: 2 * 1024 * 1024,
@@ -122,10 +156,16 @@ export const openaiAdapter: ProviderAdapter = {
         maxBytes: 2 * 1024 * 1024,
         fetchImpl: options?.fetchImpl,
       }),
+      fetchResource(OPENAI_MODELS_URL, {
+        accept: "text/markdown, text/plain",
+        maxBytes: 2 * 1024 * 1024,
+        fetchImpl: options?.fetchImpl,
+      }),
     ]);
 
     const models: ProviderModelPatch[] = [];
     const events: UpdateEvent[] = [];
+    const nonActiveIds = new Set<string>();
 
     if (depRes.status === "fulfilled" && depRes.value.body) {
       sources[OPENAI_DEPRECATIONS_URL] = {
@@ -134,8 +174,20 @@ export const openaiAdapter: ProviderAdapter = {
         sha256: depRes.value.sha256,
       };
       const parsed = parseOpenAiDeprecations(depRes.value.body, detectedAt, now);
+      for (const patch of parsed.models) {
+        nonActiveIds.add(patch.canonical_id.toLowerCase());
+      }
       models.push(...parsed.models);
       events.push(...parsed.events);
+    }
+
+    if (modelsRes.status === "fulfilled" && modelsRes.value.body) {
+      sources[OPENAI_MODELS_URL] = {
+        etag: modelsRes.value.etag,
+        lastModified: modelsRes.value.lastModified,
+        sha256: modelsRes.value.sha256,
+      };
+      models.push(...parseOpenAiModels(modelsRes.value.body, nonActiveIds));
     }
 
     if (chgRes.status === "fulfilled" && chgRes.value.body) {

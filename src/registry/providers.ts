@@ -260,6 +260,18 @@ export function extractDatedChangelogEvents(
     const confidence = opts.forceCategory ? "high" : classified.confidence;
 
     let models = extractModelIds(rawNormalized, { allowedPrefixes: opts.allowedPrefixes });
+    if (category === "new_model" && !opts.forceCategory) {
+      const withoutMigrateFrom = rawNormalized.replace(
+        /\bmigrate\s+from\s+(?:\[[^\]]*\]\([^)]+\)|gpt-[a-z0-9._-]+(?:\s+(?:astra|sol|terra|luna|cyber|rosalind|pro|mini|nano))?)/gi,
+        " ",
+      );
+      const launchModels = extractModelIds(withoutMigrateFrom, {
+        allowedPrefixes: opts.allowedPrefixes,
+      });
+      if (launchModels.length > 0) {
+        models = launchModels;
+      }
+    }
     if (category === "deprecation" && !opts.forceCategory) {
       const depSentences = rawNormalized
         .split(/(?<=[.!?])\s+/)
@@ -523,7 +535,7 @@ const WARNING_REMOVAL_REGEX =
 const PRICING_SIGNAL_REGEX =
   /\b(?:pricing|price|per million|cost per|billing|rates)\b|\$\d+(?:\.\d+)?\s+(?:cached\s+)?(?:input|output)\b/;
 const RELEASE_SIGNAL_REGEX =
-  /\b(?:generally available|now available|releas\w*|launch\w*|introduc\w*)\b|\(ga\)/i;
+  /\b(?:generally available|now available|is available in the|releas\w*|launch\w*|introduc\w*)\b|\(ga\)|^feature\s*\u00b7\s*model:/i;
 const UNSUPPORTED_CONSTRAINT_REGEX = /\bdoes\s+not\s+support\b/;
 
 export function extractModelIds(
@@ -532,8 +544,16 @@ export function extractModelIds(
 ): string[] {
   const limit = options?.limit ?? 8;
   const sanitized = text.replace(/\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/gi, " ");
+  const displayFolded = sanitized
+    .replace(
+      /\b(gpt-\d+(?:\.\d+)?)\s+(astra|sol|terra|luna|cyber|rosalind|pro|mini|nano)(?:[\s-]+(healthcare|law))?\b/gi,
+      (_m, base: string, tier: string, domain?: string) =>
+        domain ? `${base}-${tier}-${domain}` : `${base}-${tier}`,
+    )
+    .replace(/\b(gpt-image-\d+(?:\.\d+)?)\s+(flare|sunburst)\b/gi, "$1-$2")
+    .replace(/\b(gpt-realtime-\d+(?:\.\d+)?)\s+(mini)\b/gi, "$1-$2");
   const matches =
-    sanitized.match(
+    displayFolded.match(
       /(?<![a-z0-9._:-])(?:gemini-[a-z0-9._-]+|gemma-[a-z0-9._-]+|genie-\d+[a-z0-9._-]*|claude-[a-z0-9._-]+|gpt-[a-z0-9._-]+|chatgpt-[a-z0-9._-]+|codex-[a-z0-9._-]+|o1(?:-pro|-mini)?|o3(?:-pro|-mini)?|o4-mini|deepseek-[a-z0-9._-]+|kimi-[a-z0-9._-]+|moonshot-[a-z0-9._-]+|grok-[a-z0-9._-]+|glm-[a-z0-9._-]+|qwen(?:\d[a-z0-9._-]*|-[a-z0-9._-]+)|qwq-[a-z0-9._-]+)\b/gi,
     ) ?? [];
   const filtered = matches
@@ -548,6 +568,7 @@ export function extractModelIds(
         !/^(?:kimi-api|kimi-vision-model|gemini-api|claude-code|glm-image|glm-ocr|grok-api|qwen-api)$/i.test(
           id,
         ) &&
+        !/^gpt-6(?:\.\d+)?$/i.test(id) &&
         !/^claude-.*-\d{4}-\d{2}-\d{2}$/i.test(id) &&
         !/^claude-code-\d+$/i.test(id) &&
         (!options?.allowedPrefixes || options.allowedPrefixes.test(id)),
@@ -711,7 +732,10 @@ export async function ingestFullCatalog(options?: {
       const existing = modelMap.get(key);
       const authority = patch.authority ?? "explicit";
       if (!existing) {
-        if (authority === "mention" && !patch.createIfMissing) {
+        if (
+          (authority === "mention" && !patch.createIfMissing) ||
+          patch.createIfMissing === false
+        ) {
           continue;
         }
         modelMap.set(key, {
