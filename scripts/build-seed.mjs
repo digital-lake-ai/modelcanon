@@ -144,6 +144,7 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
 
   const snapNow = new Date(snapshot.generated_at);
   for (const [provider, expectedTop] of [
+    ["openai", "gpt-6.3-astra"],
     ["xai", "grok-4.7"],
     ["zai", "glm-5.4"],
     ["qwen", "qwen4-max"],
@@ -294,6 +295,9 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     ["Claude Opus 5.5 High", "claude-opus-5-5", "normalized"],
     ["Claude 3.7 Sonnet", "claude-3-7-sonnet-20250219", "normalized"],
     ["Claude 2.1", "claude-2.1", "normalized"],
+    ["openai/gpt-5.6-sol", "gpt-5.6-sol", "normalized"],
+    ["openai/gpt-5.6-cyber", "gpt-5.6-cyber", "normalized"],
+    ["google/gemini-3.1-pro-preview", "gemini-3.1-pro-preview", "normalized"],
   ];
   for (const [query, expectedCanon, expectedStrategy] of normChecks) {
     const res = auditModelId(snapshot, query, snapNow);
@@ -451,6 +455,56 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     throw invariantError(
       "DRIFT",
       `OpenAI model 'gpt-daybreak-blue-latest' must not retain 'openai/gpt-5.6-sol'.`,
+    );
+  }
+
+  // Invariant 9 (OpenAI live models.md active parity, GPT-6 stub guard, and Qwen primary depreciation parity)
+  const gpt63Astra = snapshot.models.find(
+    (m) => m.provider === "openai" && m.canonical_id === "gpt-6.3-astra",
+  );
+  if (
+    gpt63Astra?.status !== "active" ||
+    !gpt63Astra.official_url.includes("developers.openai.com/api/docs/models.md")
+  ) {
+    throw invariantError(
+      "PINNED",
+      `openai:gpt-6.3-astra must be active with official_url pointing to developers.openai.com/api/docs/models.md, got ${JSON.stringify(gpt63Astra ? { status: gpt63Astra.status, official_url: gpt63Astra.official_url } : null)}.`,
+    );
+  }
+  for (const evt of snapshot.events) {
+    const badBareGpt6 = evt.models_affected.find((id) => /^gpt-6(?:\.\d+)?$/i.test(id));
+    if (badBareGpt6) {
+      throw invariantError(
+        "DRIFT",
+        `event '${evt.id}' contains truncated bare GPT-6 stub '${badBareGpt6}' in models_affected.`,
+      );
+    }
+  }
+  const qwen36Flash = snapshot.models.find(
+    (m) => m.provider === "qwen" && m.canonical_id === "qwen3.6-flash",
+  );
+  if (qwen36Flash?.status !== "active") {
+    throw invariantError(
+      "PINNED",
+      `qwen3.6-flash must remain active (US-East-only retirement excluded), got '${qwen36Flash?.status ?? "missing"}'.`,
+    );
+  }
+  for (const qwenDepId of ["qwen-max", "qwen3.5-plus"]) {
+    const rec = snapshot.models.find((m) => m.provider === "qwen" && m.canonical_id === qwenDepId);
+    if (rec?.status !== "deprecated" || !rec.official_url.includes("model-depreciation.md")) {
+      throw invariantError(
+        "PINNED",
+        `qwen:${qwenDepId} must be deprecated with official_url pointing to model-depreciation.md, got ${JSON.stringify(rec ? { status: rec.status, official_url: rec.official_url } : null)}.`,
+      );
+    }
+  }
+  const qwen4Preview = snapshot.models.find(
+    (m) => m.provider === "qwen" && m.canonical_id === "qwen4-max-preview",
+  );
+  if (qwen4Preview?.status !== "retired" || qwen4Preview.replacement_id !== "qwen4-max") {
+    throw invariantError(
+      "PINNED",
+      `qwen4-max-preview must be retired with replacement_id='qwen4-max', got ${JSON.stringify(qwen4Preview ? { status: qwen4Preview.status, replacement_id: qwen4Preview.replacement_id } : null)}.`,
     );
   }
 

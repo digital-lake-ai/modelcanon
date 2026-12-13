@@ -1,3 +1,4 @@
+import { stripVendorPrefix } from "../domain/normalize.js";
 import { fetchLiteLlmEnrichment } from "../enrichers/litellm.js";
 import { fetchModelsDevCatalog } from "../enrichers/models-dev.js";
 import { fetchNativeProviderModels } from "../enrichers/native-models.js";
@@ -260,6 +261,18 @@ export function extractDatedChangelogEvents(
     const confidence = opts.forceCategory ? "high" : classified.confidence;
 
     let models = extractModelIds(rawNormalized, { allowedPrefixes: opts.allowedPrefixes });
+    if (category === "new_model" && !opts.forceCategory) {
+      const withoutMigrateFrom = rawNormalized.replace(
+        /\bmigrate\s+from\s+(?:\[[^\]]*\]\([^)]+\)|gpt-[a-z0-9._-]+(?:\s+(?:astra|sol|terra|luna|cyber|rosalind|pro|mini|nano))?)/gi,
+        " ",
+      );
+      const launchModels = extractModelIds(withoutMigrateFrom, {
+        allowedPrefixes: opts.allowedPrefixes,
+      });
+      if (launchModels.length > 0) {
+        models = launchModels;
+      }
+    }
     if (category === "deprecation" && !opts.forceCategory) {
       const depSentences = rawNormalized
         .split(/(?<=[.!?])\s+/)
@@ -523,7 +536,7 @@ const WARNING_REMOVAL_REGEX =
 const PRICING_SIGNAL_REGEX =
   /\b(?:pricing|price|per million|cost per|billing|rates)\b|\$\d+(?:\.\d+)?\s+(?:cached\s+)?(?:input|output)\b/;
 const RELEASE_SIGNAL_REGEX =
-  /\b(?:generally available|now available|releas\w*|launch\w*|introduc\w*)\b|\(ga\)/i;
+  /\b(?:generally available|now available|is available in the|releas\w*|launch\w*|introduc\w*)\b|\(ga\)|^feature\s*\u00b7\s*model:/i;
 const UNSUPPORTED_CONSTRAINT_REGEX = /\bdoes\s+not\s+support\b/;
 
 export function extractModelIds(
@@ -532,8 +545,16 @@ export function extractModelIds(
 ): string[] {
   const limit = options?.limit ?? 8;
   const sanitized = text.replace(/\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/gi, " ");
+  const displayFolded = sanitized
+    .replace(
+      /\b(gpt-\d+(?:\.\d+)?)\s+(astra|sol|terra|luna|cyber|rosalind|pro|mini|nano)(?:[\s-]+(healthcare|law))?\b/gi,
+      (_m, base: string, tier: string, domain?: string) =>
+        domain ? `${base}-${tier}-${domain}` : `${base}-${tier}`,
+    )
+    .replace(/\b(gpt-image-\d+(?:\.\d+)?)\s+(flare|sunburst)\b/gi, "$1-$2")
+    .replace(/\b(gpt-realtime-\d+(?:\.\d+)?)\s+(mini)\b/gi, "$1-$2");
   const matches =
-    sanitized.match(
+    displayFolded.match(
       /(?<![a-z0-9._:-])(?:gemini-[a-z0-9._-]+|gemma-[a-z0-9._-]+|genie-\d+[a-z0-9._-]*|claude-[a-z0-9._-]+|gpt-[a-z0-9._-]+|chatgpt-[a-z0-9._-]+|codex-[a-z0-9._-]+|o1(?:-pro|-mini)?|o3(?:-pro|-mini)?|o4-mini|deepseek-[a-z0-9._-]+|kimi-[a-z0-9._-]+|moonshot-[a-z0-9._-]+|grok-[a-z0-9._-]+|glm-[a-z0-9._-]+|qwen(?:\d[a-z0-9._-]*|-[a-z0-9._-]+)|qwq-[a-z0-9._-]+)\b/gi,
     ) ?? [];
   const filtered = matches
@@ -548,6 +569,7 @@ export function extractModelIds(
         !/^(?:kimi-api|kimi-vision-model|gemini-api|claude-code|glm-image|glm-ocr|grok-api|qwen-api)$/i.test(
           id,
         ) &&
+        !/^gpt-6(?:\.\d+)?$/i.test(id) &&
         !/^claude-.*-\d{4}-\d{2}-\d{2}$/i.test(id) &&
         !/^claude-code-\d+$/i.test(id) &&
         (!options?.allowedPrefixes || options.allowedPrefixes.test(id)),
@@ -711,7 +733,10 @@ export async function ingestFullCatalog(options?: {
       const existing = modelMap.get(key);
       const authority = patch.authority ?? "explicit";
       if (!existing) {
-        if (authority === "mention" && !patch.createIfMissing) {
+        if (
+          (authority === "mention" && !patch.createIfMissing) ||
+          patch.createIfMissing === false
+        ) {
           continue;
         }
         modelMap.set(key, {
@@ -809,29 +834,50 @@ export async function ingestFullCatalog(options?: {
     throw new Error("All upstream catalog sources failed or returned empty data");
   }
 
+  const activeCanonicalByProvider = new Map<ProviderId, Set<string>>();
   const activeOwnedByProvider = new Map<ProviderId, Set<string>>();
   for (const model of modelMap.values()) {
     if (model.status !== "active") continue;
+    const canonLower = model.canonical_id.toLowerCase();
+    let canons = activeCanonicalByProvider.get(model.provider);
+    if (!canons) {
+      canons = new Set<string>();
+      activeCanonicalByProvider.set(model.provider, canons);
+    }
+    canons.add(canonLower);
+
     let owned = activeOwnedByProvider.get(model.provider);
     if (!owned) {
       owned = new Set<string>();
       activeOwnedByProvider.set(model.provider, owned);
     }
-    owned.add(model.canonical_id.toLowerCase());
+    owned.add(canonLower);
     for (const alias of model.aliases) {
       owned.add(alias.toLowerCase());
     }
   }
 
   const dedupedModels = [...modelMap.values()].map((model) => {
-    if (model.status === "active" || model.aliases.length === 0) {
+    if (model.aliases.length === 0) {
       return model;
     }
+    const activeCanons = activeCanonicalByProvider.get(model.provider);
     const owned = activeOwnedByProvider.get(model.provider);
-    if (!owned) {
+    if (!activeCanons && !owned) {
       return model;
     }
-    const filteredAliases = model.aliases.filter((alias) => !owned.has(alias.toLowerCase()));
+    const selfCanon = model.canonical_id.toLowerCase();
+    const filteredAliases = model.aliases.filter((alias) => {
+      const aliasLower = alias.toLowerCase();
+      const bareAlias = stripVendorPrefix(aliasLower);
+      if (bareAlias !== selfCanon && activeCanons?.has(bareAlias)) {
+        return false;
+      }
+      if (model.status !== "active" && owned?.has(aliasLower)) {
+        return false;
+      }
+      return true;
+    });
     return filteredAliases.length === model.aliases.length
       ? model
       : { ...model, aliases: filteredAliases };

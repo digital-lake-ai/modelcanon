@@ -6,8 +6,8 @@ import { parseClaudeDeprecations } from "../src/providers/claude.js";
 import { parseDeepSeekDocs } from "../src/providers/deepseek.js";
 import { parseGeminiDeprecations } from "../src/providers/gemini.js";
 import { parseKimiDocs } from "../src/providers/kimi.js";
-import { parseOpenAiDeprecations } from "../src/providers/openai.js";
-import { parseQwenDocs } from "../src/providers/qwen.js";
+import { parseOpenAiDeprecations, parseOpenAiModels } from "../src/providers/openai.js";
+import { parseQwenDocs, QWEN_DEPRECIATION_MD_URL } from "../src/providers/qwen.js";
 import { parseXaiDocs } from "../src/providers/xai.js";
 import { parseZaiDocs } from "../src/providers/zai.js";
 import {
@@ -695,5 +695,170 @@ describe("Provider registry and 5 official adapters", () => {
 
     expect(qwenLegacy?.status).toBe("deprecated");
     expect(qwenLegacy?.aliases).toContain("deepseek/deepseek-v4.1-flash-1017");
+  });
+
+  it("parses official OpenAI models.md active entries and prevents GPT-6 display-name truncation (R1)", () => {
+    const parsedOpenAiModels = parseOpenAiModels(
+      [
+        "- [GPT-6.3 Astra](/api/docs/models/gpt-6.3-astra.md): Flagship reasoning model",
+        "- [GPT-5.2](/api/docs/models/gpt-5.2.md): Previous model",
+        "- [gpt-oss-120b](/api/docs/models/gpt-oss-120b.md): Open-weight",
+        "- [omni-moderation](/api/docs/models/omni-moderation-latest.md): Moderation",
+      ].join("\n"),
+      new Set(["gpt-5.2"]),
+    );
+    expect(parsedOpenAiModels).toEqual([
+      {
+        canonical_id: "gpt-6.3-astra",
+        provider: "openai",
+        authority: "explicit",
+        display_name: "GPT-6.3 Astra",
+        status: "active",
+        official_url: "https://developers.openai.com/api/docs/models.md",
+      },
+    ]);
+
+    const gpt6ChangelogEvents = extractDatedChangelogEvents(
+      [
+        "## December, 2026",
+        "",
+        "### Dec 11",
+        "",
+        "Feature · Model: gpt-6.3-astra · API: v1/responses · API: v1/chat/completions",
+        "",
+        "[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) is available in the Responses API and Chat Completions for complex coding. See how to [migrate from GPT-6.2 Astra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#gpt-6.3-astra-migration-quickstart).",
+        "",
+        "### Dec 11",
+        "",
+        "Feature · Model: gpt-6.3-astra-healthcare · Model: gpt-6.1-terra-healthcare · Model: gpt-6-luna-healthcare · API: v1/responses",
+        "",
+        "Eligible customers can now use Healthcare model configurations for GPT-6.3 Astra, GPT-6.1 Terra, and GPT-6 Luna in the Responses API.",
+      ].join("\n"),
+      {
+        provider: "openai",
+        sourceUrl: "https://developers.openai.com/api/docs/changelog.md",
+        detectedAt: "2026-12-13T08:00:00Z",
+      },
+    );
+    expect(gpt6ChangelogEvents).toHaveLength(2);
+    expect(gpt6ChangelogEvents[0]).toMatchObject({
+      published_at: "2026-12-11",
+      category: "new_model",
+      confidence: "medium",
+      models_affected: ["gpt-6.3-astra"],
+    });
+    expect(gpt6ChangelogEvents[1]?.category).toBe("new_model");
+    expect(gpt6ChangelogEvents[1]?.models_affected).not.toContain("gpt-6.3");
+    expect(gpt6ChangelogEvents[1]?.models_affected).not.toContain("gpt-6.1");
+    expect(gpt6ChangelogEvents[1]?.models_affected).not.toContain("gpt-6");
+    expect(gpt6ChangelogEvents[1]?.models_affected).toContain("gpt-6.3-astra-healthcare");
+  });
+
+  it("ingests Alibaba model-depreciation.md lifecycle tables while preserving non-US regional active models (R2)", () => {
+    const depParsed = parseQwenDocs(
+      '<CardGroup cols={3}><Card title="qwen3.6-flash">Fast</Card><Card title="qwen-max">Legacy</Card></CardGroup>',
+      '<Tabs><Tab title="Singapore">\n### 2026-11-16\n#### qwen4-max-preview\nPreview Qwen 4 release.\n</Tab></Tabs>',
+      "",
+      "2026-12-13T08:00:00Z",
+      [
+        "## Planned offline models",
+        "| Date | Model ID | Announcement |",
+        "| --- | --- | --- |",
+        '| <span className="retirement-date">March 1, 2027 (UTC+8)</span> | qwen-max, qwen3.6-flash (US deployment mode in US East (Virginia) only) | [Notice](https://www.alibabacloud.com/en/notice/detail?_p_lc=1&id=2345) |',
+        "",
+        "## Retired models",
+        "| Date | Model ID | Announcement |",
+        "| --- | --- | --- |",
+        '| <span className="retirement-date">November 25, 2026</span> | qwen4-max-preview (requests using the original model ID are automatically routed to qwen4-max) | [Notice](https://www.alibabacloud.com/en/notice/detail?_p_lc=1&id=2074) |',
+        '| <span className="retirement-date">October 10, 2026</span> | qwen-plus-legacy | [Notice](https://www.alibabacloud.com/en/notice/detail?_p_lc=1&id=1841) |',
+      ].join("\n"),
+    );
+
+    expect(depParsed.models.find((m) => m.canonical_id === "qwen-max")).toMatchObject({
+      status: "deprecated",
+      shutdown_date: "2027-03-01",
+      replacement_id: null,
+      official_url: QWEN_DEPRECIATION_MD_URL,
+    });
+    expect(depParsed.models.find((m) => m.canonical_id === "qwen3.6-flash")).toMatchObject({
+      status: "active",
+    });
+    expect(depParsed.models.find((m) => m.canonical_id === "qwen4-max-preview")).toMatchObject({
+      status: "retired",
+      shutdown_date: "2026-11-25",
+      replacement_id: "qwen4-max",
+      official_url: QWEN_DEPRECIATION_MD_URL,
+    });
+    expect(depParsed.models.find((m) => m.canonical_id === "qwen-plus-legacy")).toMatchObject({
+      status: "retired",
+      shutdown_date: "2026-10-10",
+      createIfMissing: false,
+    });
+    expect(depParsed.events.some((e) => e.id.includes("_dep_"))).toBe(false);
+  });
+
+  it("prevents sibling active or deprecated records from hijacking another active canonical_id via aggregator aliases (T4)", async () => {
+    const hijackResult = await ingestFullCatalog({
+      now: () => new Date("2026-12-13T08:00:00Z"),
+      fetchImpl: async (input) => {
+        const u = new URL(String(input));
+        if (u.hostname === "models.dev") {
+          return new Response(
+            JSON.stringify({
+              openai: {
+                models: {
+                  "gpt-5.6": {
+                    id: "gpt-5.6",
+                    canonical_model_id: "openai/gpt-5.6-sol",
+                  },
+                  "gpt-5.6-sol": {
+                    id: "gpt-5.6-sol",
+                    canonical_model_id: "openai/gpt-5.6-sol",
+                  },
+                  "gpt-daybreak-red-latest": {
+                    id: "gpt-daybreak-red-latest",
+                    status: "deprecated",
+                    canonical_model_id: "openai/gpt-5.6-cyber",
+                  },
+                  "gpt-5.6-cyber": {
+                    id: "gpt-5.6-cyber",
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response("", { status: 404 });
+      },
+    });
+
+    const gpt56 = hijackResult.snapshot.models.find(
+      (m) => m.provider === "openai" && m.canonical_id === "gpt-5.6",
+    );
+    const gpt56Sol = hijackResult.snapshot.models.find(
+      (m) => m.provider === "openai" && m.canonical_id === "gpt-5.6-sol",
+    );
+    const daybreakRed = hijackResult.snapshot.models.find(
+      (m) => m.provider === "openai" && m.canonical_id === "gpt-daybreak-red-latest",
+    );
+
+    expect(gpt56?.aliases).not.toContain("openai/gpt-5.6-sol");
+    expect(gpt56Sol?.aliases).toContain("openai/gpt-5.6-sol");
+    expect(daybreakRed?.aliases).not.toContain("openai/gpt-5.6-cyber");
+
+    const now = new Date("2026-12-13T08:00:00Z");
+    expect(
+      resolveModelMatchWithStrategy("openai/gpt-5.6-sol", hijackResult.snapshot.models, now),
+    ).toMatchObject({
+      model: { canonical_id: "gpt-5.6-sol" },
+      strategy: "normalized",
+    });
+    expect(
+      resolveModelMatchWithStrategy("openai/gpt-5.6-cyber", hijackResult.snapshot.models, now),
+    ).toMatchObject({
+      model: { canonical_id: "gpt-5.6-cyber" },
+      strategy: "normalized",
+    });
   });
 });
