@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-13
+
+### Added
+- **Official OpenAI `models.md` Active Ingestion (`T1`, `R1`):** Added `OPENAI_MODELS_URL` (`https://developers.openai.com/api/docs/models.md`) to `openaiAdapter` via `parseOpenAiModels()`, promoting `gpt-6.3-astra` and active OpenAI models from `catalog_only` to `live_verified` while excluding deprecated/retired, moderation, and open-weight non-API slugs.
+- **Alibaba Primary `model-depreciation.md` Lifecycle Ingestion (`T2`, `R2`):** Added `QWEN_DEPRECIATION_MD_URL` (`https://www.alibabacloud.com/help/en/model-studio/model-depreciation.md`) to `qwenAdapter`, parsing `## Planned offline models` and `## Retired models` GFM tables (`qwen-max`, `qwen3.5-plus*`, `qwen-flash*`, and routed `qwen4-max-preview -> qwen4-max`) while excluding US-East-only regional entries (`qwen3.6-flash` stays `active`) and preserving `replacement_id: null` until official replacements are published.
+
+### Fixed
+- **GPT-6 Display-Name Truncation & Launch-Note Filtering (`T1`, `R1`):** Folded spaced OpenAI display names (`GPT-6.3 Astra` -> `gpt-6.3-astra`) and dropped bare `gpt-6` / `gpt-6.x` stubs in `extractModelIds()`, recognized `"is available in the"` / `"Feature · Model:"` launch signals, and stripped `"migrate from ..."` comparison clauses from `new_model` `models_affected`.
+- **Same-Provider Active Canonical-ID Alias Hijack Prevention (`T4`):** Prevented aggregator aliases (`models.dev` `canonical_model_id`) owned by another `active` `canonical_id` in the same provider from remaining on sibling `active` or `deprecated` records in `ingestFullCatalog()`, fixing `openai/gpt-5.6-sol` deterministically regardless of upstream key order alongside `google/gemini-3.1-pro-preview` and `openai/gpt-5.6-cyber`.
+- **Deterministic SWR Refresh Gate (`T3`, `#40`):** Replaced the wall-clock `setTimeout(80)` delay in `tests/ingest.test.ts` with a deterministic deferred `Promise` gate, eliminating `macos-latest` runner timing jitter.
+
+### Changed
+- **December 13 Seed Refresh, Flagship Rank Update & 12-Surface `0.4.2` Sync (`T5`):** Rebuilt `data/seed.json` (`545` models: `277` active, `135` deprecated, `133` retired; `208` events), updated `tests/rank.test.ts` (`gpt-6.3-astra` as OpenAI's top flagship), updated `llms.txt` primary source URLs, added `v0.4.2` invariants in `scripts/build-seed.mjs`, and synchronized `CACHE_PACKAGE_VERSION` plus all `12` package surfaces to `0.4.2` with zero changes to `src/schema/models.ts`, `src/mcp/tools.ts`, or runtime dependencies.
+
 ## [0.4.1] - 2026-12-11
 
 ### Fixed

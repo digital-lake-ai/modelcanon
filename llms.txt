@@ -1,6 +1,6 @@
 # ModelCanon — Official AI Model Changelog, Deprecation & API Spec MCP Server
 
-> Deterministic, cross-platform MCP server (v0.4.1) for official AI model changelogs, deprecation tracking, and live API specifications across Google Gemini, Anthropic Claude, OpenAI, DeepSeek, Moonshot Kimi, xAI Grok, Z.ai GLM, and Alibaba Qwen on Linux, macOS, and Windows.
+> Deterministic, cross-platform MCP server (v0.4.2) for official AI model changelogs, deprecation tracking, and live API specifications across Google Gemini, Anthropic Claude, OpenAI, DeepSeek, Moonshot Kimi, xAI Grok, Z.ai GLM, and Alibaba Qwen on Linux, macOS, and Windows.
 
 ## Packages & Supported Platforms
 - npm: `@digital-lake/modelcanon` (`npx -y @digital-lake/modelcanon` for `stdio`; `--http [--host <host>] [--port <port>]` for optional stateless Streamable HTTP on `POST /mcp` and `GET /healthz`)
@@ -20,12 +20,12 @@
 ## Primary Official Sources
 - Gemini: `https://ai.google.dev/gemini-api/docs/deprecations.md.txt`, `https://ai.google.dev/gemini-api/docs/changelog.md.txt`, `https://ai.google.dev/gemini-api/docs/llms.txt`
 - Claude: `https://platform.claude.com/docs/en/about-claude/model-deprecations.md`, `https://platform.claude.com/docs/en/release-notes/overview.md`, `https://platform.claude.com/llms.txt`
-- OpenAI: `https://developers.openai.com/api/docs/deprecations.md`, `https://developers.openai.com/api/docs/changelog.md`, `https://openai.com/news/rss.xml`
+- OpenAI: `https://developers.openai.com/api/docs/models.md`, `https://developers.openai.com/api/docs/deprecations.md`, `https://developers.openai.com/api/docs/changelog.md`, `https://openai.com/news/rss.xml`
 - DeepSeek: `https://api-docs.deepseek.com/quick_start/pricing.md`, `https://api-docs.deepseek.com/updates.md`
 - Kimi: `https://platform.kimi.ai/docs/llms.txt`, `https://platform.kimi.ai/docs/models.md`, `https://platform.moonshot.ai/docs/pricing/chat.md`
 - xAI Grok: `https://docs.x.ai/developers/models.md`, `https://docs.x.ai/developers/release-notes.md`, `https://docs.x.ai/llms.txt`
 - Z.ai GLM: `https://docs.z.ai/guides/overview/pricing.md`, `https://docs.z.ai/release-notes.md`, `https://docs.z.ai/llms.txt`
-- Alibaba Qwen: `https://www.alibabacloud.com/help/en/model-studio/models.md`, `https://www.alibabacloud.com/help/en/model-studio/newly-released-models.md`, `https://www.alibabacloud.com/help/en/model-studio/api-compatibility-upgrade-notice.md`
+- Alibaba Qwen: `https://www.alibabacloud.com/help/en/model-studio/models.md`, `https://www.alibabacloud.com/help/en/model-studio/newly-released-models.md`, `https://www.alibabacloud.com/help/en/model-studio/model-depreciation.md`, `https://www.alibabacloud.com/help/en/model-studio/api-compatibility-upgrade-notice.md`
 - Deterministic catalog enrichers: `https://models.dev/api.json`, `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`, `https://models.litellm.ai/changelog.xml`
 
 ## Authors & License

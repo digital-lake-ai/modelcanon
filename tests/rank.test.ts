@@ -135,7 +135,7 @@ describe("Generational and base-model listing ranker", () => {
     const openaiTop = listActiveModels(seed, { provider: "openai", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
     );
-    expect(openaiTop[0]).toBe("gpt-6.2-astra");
+    expect(openaiTop[0]).toBe("gpt-6.3-astra");
 
     const claudeTop = listActiveModels(seed, { provider: "claude", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
