@@ -140,9 +140,13 @@ describe("HTTP fetcher, atomic cache, and catalog enrichers", () => {
         ttlSeconds: 3600,
         failureCooldownMs: 60_000,
       });
+      let releaseRefresh!: () => void;
+      const refreshGate = new Promise<void>((resolve) => {
+        releaseRefresh = resolve;
+      });
       const slowRefresh = async () => {
         refreshCount += 1;
-        await new Promise((r) => setTimeout(r, 80));
+        await refreshGate;
         return { snapshot: sampleSnapshot, sources: {} };
       };
       const [r1, r2, r3] = await Promise.all([
@@ -154,6 +158,7 @@ describe("HTTP fetcher, atomic cache, and catalog enrichers", () => {
       expect(r1.stale).toBe(true);
       expect(r2.stale).toBe(true);
       expect(r3.stale).toBe(true);
+      releaseRefresh();
       await slowStore.drain();
       const afterDrain = await slowStore.resolveSnapshot({ refresh: slowRefresh });
       expect(afterDrain.stale).toBe(false);
