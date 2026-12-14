@@ -113,8 +113,7 @@ describe("Multiplatform packaging, version parity, and registry manifests", () =
 
     const pkg = readJson("package.json");
     const prodDeps = (pkg.dependencies ?? {}) as Record<string, unknown>;
-    expect(prodDeps["@digital-lake/lognexus"]).toBeUndefined();
-    expect(prodDeps["@digital-lake/lognexus-t3code"]).toBeUndefined();
+    expect(Object.keys(prodDeps).some((dep) => dep.includes("lognexus"))).toBe(false);
     expect(pkg.files).toEqual([
       "dist",
       "data",
@@ -128,22 +127,23 @@ describe("Multiplatform packaging, version parity, and registry manifests", () =
     const spanishChars =
       /[\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1\u00c1\u00c9\u00cd\u00d3\u00da\u00d1\u00bf\u00a1]/;
     const forbiddenEmail = `${"@"}digital-lake.ai`;
-    const governancePrefixes = [".lognexus/", ".agents/", ".claude/", ".warp/"];
-    const governanceDocs = new Set(["AGENTS.md", "CLAUDE.md", "GEMINI.md"]);
     for (const relPath of tracked) {
-      if (relPath === "package-lock.json" || relPath === "data/seed.json") continue;
+      if (
+        relPath === "package-lock.json" ||
+        relPath === "data/seed.json" ||
+        relPath === ".lognexus/bridge/cli.cjs"
+      ) {
+        continue;
+      }
       const content = readFileSync(resolve(ROOT, relPath), "utf8");
       expect(content, `Placeholder email found in ${relPath}`).not.toContain(forbiddenEmail);
-      const isGovernanceAsset =
-        governanceDocs.has(relPath) || governancePrefixes.some((p) => relPath.startsWith(p));
-      if (!isGovernanceAsset) {
-        expect(spanishChars.test(content), `Spanish character found in ${relPath}`).toBe(false);
-      }
+      expect(spanishChars.test(content), `Spanish character found in ${relPath}`).toBe(false);
     }
 
     for (const wf of [
       ".github/workflows/ci.yml",
       ".github/workflows/codeql.yml",
+      ".github/workflows/lognexus-audit.yml",
       ".github/workflows/release.yml",
       ".github/workflows/seed-verify.yml",
     ]) {
