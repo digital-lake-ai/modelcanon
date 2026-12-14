@@ -27,8 +27,22 @@ docs/contexto/
 
 # Internal context & private workspace exclusions
 docs/historial_previo/
-.agents/
+**/.agents/*
 *.local
 .vscode/
 .idea/
 .lognexus/**/*.jsonl
+
+# LogNexus for T3 Code ephemeral & protected paths
+.lognexus/cohort*.json
+.lognexus/cohort*.md
+.handoff/
+**/.claude/settings.local.json
+*.tsbuildinfo
+!.lognexus/bridge/
+!.lognexus/bridge/cli.cjs
+!.agents/skills/
+!.agents/skills.json
+!.agents/plugins/
+!.claude/settings.json
+!.claude/skills/

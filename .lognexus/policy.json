@@ -1,0 +1,17 @@
+{
+  "profile": "strict",
+  "extraBranchPrefixes": [
+    "t3"
+  ],
+  "ignoredRefPrefixes": [
+    "refs/t3/"
+  ],
+  "protectedPatterns": [
+    ".claude/**",
+    ".gemini/**",
+    ".agents/**",
+    ".agent/**",
+    ".warp/**",
+    "t3.json"
+  ]
+}

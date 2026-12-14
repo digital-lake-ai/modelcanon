@@ -1,0 +1,7 @@
+name: LogNexus Seal Approved PR
+command: node .lognexus/bridge/cli.cjs seal
+tags:
+  - lognexus
+  - git
+  - github
+description: Sign the unique APPROVED pending review with sshsig from main checkout (bypassing npm lifecycle hooks), sync Git Notes, merge the open PR (--no-ff --match-head-commit), pull main, and archive closed scopes.

@@ -20,7 +20,14 @@
     "version:check": "node scripts/sync-version.mjs --check",
     "version:sync": "node scripts/sync-version.mjs",
     "publish:preflight": "node scripts/publish-release.mjs --preflight",
-    "prepublishOnly": "npm run build && npm run seed:check && npm test"
+    "prepublishOnly": "npm run build && npm run seed:check && npm test",
+    "guide": "node .lognexus/bridge/cli.cjs guide",
+    "flows": "node .lognexus/bridge/cli.cjs workflows",
+    "banner": "node .lognexus/bridge/cli.cjs banner",
+    "seal": "node .lognexus/bridge/cli.cjs seal",
+    "seal:dry": "node .lognexus/bridge/cli.cjs seal --dry-run",
+    "ship": "node .lognexus/bridge/cli.cjs ship",
+    "ship:dry": "node .lognexus/bridge/cli.cjs ship --dry-run"
   },
   "keywords": [
     "mcp",

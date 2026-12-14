@@ -36,7 +36,24 @@
       "Read(/test-results/**)",
       "Read(/target/**)",
       "Read(/.lognexus/*.json)",
-      "Read(/.lognexus/**/*.jsonl)"
+      "Read(/.lognexus/**/*.jsonl)",
+      "Read(/.lognexus/bridge/**)",
+      "Bash(git commit*)",
+      "Bash(git push*)",
+      "Bash(git reset*)",
+      "Bash(git checkout*)",
+      "Bash(git rebase*)",
+      "Bash(git stash*)",
+      "Bash(node .lognexus/bridge/cli.cjs commit*)",
+      "Bash(node ./.lognexus/bridge/cli.cjs commit*)",
+      "Bash(node dist/cli.cjs commit*)",
+      "Bash(npx lognexus-t3code commit*)",
+      "Bash(lognexus commit*)"
     ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
   }
 }

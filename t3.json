@@ -1,0 +1,44 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "worktreeSubmodules": "none",
+  "scripts": [
+    {
+      "name": "Setup Worktree",
+      "command": "npm ci --no-audit --no-fund",
+      "icon": "configure",
+      "runOnWorktreeCreate": true,
+      "async": false
+    },
+    {
+      "name": "LogNexus Guide (Next Flow)",
+      "command": "node .lognexus/bridge/cli.cjs guide",
+      "icon": "debug"
+    },
+    {
+      "name": "LogNexus Status",
+      "command": "node .lognexus/bridge/cli.cjs status",
+      "icon": "debug"
+    },
+    {
+      "name": "LogNexus Audit v2",
+      "command": "node .lognexus/bridge/cli.cjs audit --base main",
+      "icon": "lint"
+    },
+    {
+      "name": "LogNexus Handoff Show",
+      "command": "node .lognexus/bridge/cli.cjs handoff --show",
+      "icon": "debug"
+    },
+    {
+      "name": "Run Tests",
+      "command": "npm run version:check && npm run lint && npm run build && npm run seed:check && npm test",
+      "icon": "test"
+    },
+    {
+      "name": "LogNexus Telemetry",
+      "command": "lognexus telemetry status",
+      "icon": "debug"
+    }
+  ]
+}
