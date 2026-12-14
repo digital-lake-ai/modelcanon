@@ -34,11 +34,6 @@
       "name": "Run Tests",
       "command": "npm run version:check && npm run lint && npm run build && npm run seed:check && npm test",
       "icon": "test"
-    },
-    {
-      "name": "LogNexus Telemetry",
-      "command": "lognexus telemetry status",
-      "icon": "debug"
     }
   ]
 }

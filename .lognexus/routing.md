@@ -1,4 +1,4 @@
-# Model-Tier Routing Configuration (LogNexus for T3 Code)
+# Model-Tier Routing Configuration (LogNexus)
 
 # Modes: confirm (pause and prompt) | warn (banner only) | off (silent)
 routing: confirm
