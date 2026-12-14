@@ -1,0 +1,144 @@
+name: "LogNexus Audit v2 (LogNexus for T3 Code)"
+
+# Auditor-Anchor: bundle:.lognexus/bridge/cli.cjs (extracted strictly from base commit)
+
+on:
+  pull_request:
+    branches:
+      - "main"
+  push:
+    branches:
+      - "main"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository at target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install project dependencies and run tests
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          elif [ -f package.json ]; then
+            npm install --no-audit --no-fund
+          fi
+          if [ -f package.json ]; then npm test; fi
+
+  audit-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history (no untrusted build/install)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Fetch LogNexus Git Notes and base branch
+        run: |
+          git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main" "+refs/notes/lognexus*:refs/notes/lognexus*" || git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Structural audit on open PR (auditor extracted from origin/main)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git rev-parse --verify "origin/main^{commit}" >/dev/null
+          if ! git cat-file -e "origin/main:.lognexus/bridge/cli.cjs" 2>/dev/null; then
+            EVER_HAD_AUDITOR=$(git log --first-parent --format=%H -1 "origin/main" -- ".lognexus/bridge/cli.cjs")
+            if [ -n "$EVER_HAD_AUDITOR" ]; then
+              echo "[ERROR] LogNexus governance bundle (.lognexus/bridge/cli.cjs) was removed from origin/main (last touched at $EVER_HAD_AUDITOR)." >&2
+              exit 1
+            fi
+            echo "[OK] Initial LogNexus onboarding PR (origin/main has never contained auditor bundle)."
+            exit 0
+          fi
+          AUDITOR_BIN="$RUNNER_TEMP/lognexus-cli.cjs"
+          git show "origin/main:.lognexus/bridge/cli.cjs" > "$AUDITOR_BIN"
+          node "$AUDITOR_BIN" audit --base "origin/main" --head "${{ github.event.pull_request.head.sha }}"
+
+      - name: First-parent topology & gate audit on main push (auditor extracted from base)
+        if: github.event_name == 'push'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          AUDITOR_BIN="$RUNNER_TEMP/lognexus-cli.cjs"
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          if [ "$BEFORE_SHA" = "$ZERO_SHA" ] || [ -z "$BEFORE_SHA" ]; then
+            COMMITS=$(git rev-list --first-parent --reverse "$AFTER_SHA")
+          else
+            if ! git merge-base --is-ancestor "$BEFORE_SHA" "$AFTER_SHA"; then
+              echo "[ERROR] Non-fast-forward push to main ($BEFORE_SHA -> $AFTER_SHA) is forbidden." >&2
+              exit 1
+            fi
+            COMMITS=$(git rev-list --first-parent --reverse "${BEFORE_SHA}..${AFTER_SHA}")
+          fi
+          for C in $COMMITS; do
+            if ! git rev-parse --verify --quiet "${C}^1" >/dev/null; then
+              if ! git cat-file -e "${C}:.lognexus/bridge/cli.cjs" 2>/dev/null; then
+                echo "[SKIP] Pre-LogNexus root commit $C on main."
+                continue
+              fi
+              git show "${C}:.lognexus/bridge/cli.cjs" > "$AUDITOR_BIN"
+              node "$AUDITOR_BIN" --version
+              echo "[OK] Verified foundational root commit $C on main."
+              continue
+            fi
+            if ! git cat-file -e "${C}^1:.lognexus/bridge/cli.cjs" 2>/dev/null; then
+              EVER_HAD_AUDITOR=$(git log --first-parent --format=%H -1 "${C}^1" -- ".lognexus/bridge/cli.cjs")
+              if [ -n "$EVER_HAD_AUDITOR" ]; then
+                echo "[ERROR] LogNexus governance bundle (.lognexus/bridge/cli.cjs) was removed from main at or before ${C}^1 (last touched at $EVER_HAD_AUDITOR)." >&2
+                exit 1
+              fi
+              if ! git cat-file -e "${C}:.lognexus/bridge/cli.cjs" 2>/dev/null; then
+                echo "[SKIP] Pre-LogNexus historical commit $C on main."
+                continue
+              fi
+              if ! git rev-parse --verify --quiet "${C}^2" >/dev/null; then
+                echo "[ERROR] Initial LogNexus onboarding onto main ($C) must be a --no-ff merge commit." >&2
+                exit 1
+              fi
+              if git rev-parse --verify --quiet "${C}^3" >/dev/null; then
+                echo "[ERROR] Octopus merge $C on main is forbidden." >&2
+                exit 1
+              fi
+              git show "${C}:.lognexus/bridge/cli.cjs" > "$AUDITOR_BIN"
+              node "$AUDITOR_BIN" --version
+              echo "[OK] Verified initial LogNexus onboarding merge $C onto main."
+              continue
+            fi
+            if ! git rev-parse --verify --quiet "${C}^2" >/dev/null; then
+              echo "[ERROR] Direct non-merge commit $C on main is forbidden after root commit. Open a PR and run npx lognexus seal (--no-ff)." >&2
+              exit 1
+            fi
+            if git rev-parse --verify --quiet "${C}^3" >/dev/null; then
+              echo "[ERROR] Octopus merge $C on main is forbidden." >&2
+              exit 1
+            fi
+            BASE_OID=$(git rev-parse --verify "${C}^1^{commit}")
+            HEAD_OID=$(git rev-parse --verify "${C}^2^{commit}")
+            git show "$BASE_OID:.lognexus/bridge/cli.cjs" > "$AUDITOR_BIN"
+            if git cat-file -e "$BASE_OID:.lognexus/allowed_signers" 2>/dev/null; then
+              node "$AUDITOR_BIN" audit --base "$BASE_OID" --head "$HEAD_OID" --ci --signers-from "$BASE_OID"
+              node "$AUDITOR_BIN" check-protected --base "$BASE_OID" --head "$HEAD_OID" --signers-from "$BASE_OID"
+            else
+              node "$AUDITOR_BIN" audit --base "$BASE_OID" --head "$HEAD_OID" --ci
+            fi
+          done
