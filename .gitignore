@@ -33,7 +33,7 @@ docs/historial_previo/
 .idea/
 .lognexus/**/*.jsonl
 
-# LogNexus for T3 Code ephemeral & protected paths
+# LogNexus ephemeral & protected paths
 .lognexus/cohort*.json
 .lognexus/cohort*.md
 .handoff/

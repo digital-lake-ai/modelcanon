@@ -25,9 +25,7 @@
     "flows": "node .lognexus/bridge/cli.cjs workflows",
     "banner": "node .lognexus/bridge/cli.cjs banner",
     "seal": "node .lognexus/bridge/cli.cjs seal",
-    "seal:dry": "node .lognexus/bridge/cli.cjs seal --dry-run",
-    "ship": "node .lognexus/bridge/cli.cjs ship",
-    "ship:dry": "node .lognexus/bridge/cli.cjs ship --dry-run"
+    "seal:dry": "node .lognexus/bridge/cli.cjs seal --dry-run"
   },
   "keywords": [
     "mcp",

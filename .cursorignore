@@ -33,6 +33,11 @@ coverage/
 playwright-report/
 test-results/
 target/
-.lognexus/*.json
+.lognexus/state*.json
+.lognexus/telemetry*.json
+.lognexus/snapshot*.json
+.lognexus/cohort*.json
+.lognexus/update-check.json
+.lognexus/terms-consent.json
 .lognexus/**/*.jsonl
 .lognexus/bridge/
