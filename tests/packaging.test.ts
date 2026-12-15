@@ -163,4 +163,43 @@ describe("Multiplatform packaging, version parity, and registry manifests", () =
       expect(code, `Unsafe cmd.exe in ${relPath}`).not.toContain("cmd.exe");
     }
   });
+
+  it("documents v0.4.2 coverage matrix sources in README.md and all 12 version surfaces in CONTRIBUTING.md", () => {
+    const readme = readFileSync(resolve(ROOT, "README.md"), "utf8");
+    const contributing = readFileSync(resolve(ROOT, "CONTRIBUTING.md"), "utf8");
+
+    const findRow = (providerId: string): string => {
+      const row = readme.split(/\r?\n/).find((line) => line.includes(`| \`${providerId}\` |`));
+      expect(row, `Missing README coverage matrix row for ${providerId}`).toBeDefined();
+      return row ?? "";
+    };
+
+    expect(findRow("openai")).toContain("`models.md`");
+    expect(findRow("deepseek")).toContain("`api-docs.deepseek.com/quick_start/pricing.md`");
+    expect(findRow("deepseek")).toContain("`updates.md`");
+    expect(findRow("xai")).toContain("`llms.txt`");
+    expect(findRow("zai")).toContain("`llms.txt`");
+    expect(findRow("qwen")).toContain("`model-depreciation.md`");
+
+    expect(contributing).toContain("12 version surfaces");
+    expect(contributing).not.toContain("six version surfaces");
+    for (const surface of [
+      "package.json",
+      "package-lock.json",
+      "server.json",
+      "pyproject.toml",
+      "python/modelcanon_mcp/__init__.py",
+      "src/cli.ts",
+      "src/mcp/server.ts",
+      "src/http/fetcher.ts",
+      "src/store/cache.ts",
+      "Dockerfile",
+      "llms.txt",
+      ".github/ISSUE_TEMPLATE/bug-report.yml",
+    ]) {
+      expect(contributing, `Missing version surface ${surface} in CONTRIBUTING.md`).toContain(
+        `\`${surface}\``,
+      );
+    }
+  });
 });
