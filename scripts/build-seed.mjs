@@ -124,14 +124,13 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     (m) => m.provider === "gemini" && m.canonical_id === "gemini-4-argon",
   );
   if (
-    !geminiArgon ||
-    geminiArgon.status === "active" ||
+    geminiArgon?.status !== "retired" ||
     geminiArgon.replacement_id !== "gemini-4-carbon" ||
-    geminiArgon.shutdown_date === null
+    geminiArgon.shutdown_date !== "2026-12-15"
   ) {
     throw invariantError(
       "PINNED",
-      "gemini-4-argon must exist as non-active with non-null shutdown_date and replacement_id='gemini-4-carbon'.",
+      `gemini-4-argon must be retired on 2026-12-15 with replacement_id='gemini-4-carbon', got ${JSON.stringify(geminiArgon ? { status: geminiArgon.status, shutdown_date: geminiArgon.shutdown_date, replacement_id: geminiArgon.replacement_id } : null)}.`,
     );
   }
 
@@ -506,6 +505,55 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       "PINNED",
       `qwen4-max-preview must be retired with replacement_id='qwen4-max', got ${JSON.stringify(qwen4Preview ? { status: qwen4Preview.status, replacement_id: qwen4Preview.replacement_id } : null)}.`,
     );
+  }
+
+  // Invariant 10 (v0.4.3 Gemini HTML retirement, OpenAI Past deprecations, and DeepSeek-V4.1-Flash-1214 parity)
+  const argonEvt = snapshot.events.find((e) => e.id === "evt_gemini_dep_gemini-4-argon_20261215");
+  if (argonEvt?.severity !== "critical") {
+    throw invariantError(
+      "PINNED",
+      "missing critical retirement event evt_gemini_dep_gemini-4-argon_20261215.",
+    );
+  }
+  const gpt45Preview = snapshot.models.find(
+    (m) => m.provider === "openai" && m.canonical_id === "gpt-4.5-preview",
+  );
+  if (
+    gpt45Preview?.status !== "retired" ||
+    gpt45Preview.replacement_id !== "gpt-4.1" ||
+    gpt45Preview.shutdown_date !== "2025-07-14"
+  ) {
+    throw invariantError(
+      "PINNED",
+      `openai:gpt-4.5-preview must be retired (2025-07-14, replacement gpt-4.1) from OpenAI Past deprecations, got ${JSON.stringify(gpt45Preview ? { status: gpt45Preview.status, shutdown_date: gpt45Preview.shutdown_date, replacement_id: gpt45Preview.replacement_id } : null)}.`,
+    );
+  }
+  const dsFlashRec = snapshot.models.find(
+    (m) => m.provider === "deepseek" && m.canonical_id === "deepseek-flash",
+  );
+  if (!dsFlashRec?.aliases.includes("deepseek-v4.1-flash-1214")) {
+    throw invariantError("PINNED", "deepseek-flash must include 'deepseek-v4.1-flash-1214' alias.");
+  }
+  if (
+    !snapshot.events.some((e) => e.id === "evt_deepseek_20261214_deepseek-v4-1-flash-1214-update")
+  ) {
+    throw invariantError(
+      "PINNED",
+      "missing DeepSeek update event evt_deepseek_20261214_deepseek-v4-1-flash-1214-update.",
+    );
+  }
+  for (const [query, expectedCanon, expectedStrategy] of [
+    ["deepseek-v4.1-flash-1214", "deepseek-flash", "exact"],
+    ["deepseek/deepseek-v4.1-flash-1214", "deepseek-flash", "normalized"],
+    ["gpt-4.5-preview", "gpt-4.5-preview", "exact"],
+  ]) {
+    const res = auditModelId(snapshot, query, snapNow);
+    if (res.canonical_id !== expectedCanon || res.match_strategy !== expectedStrategy) {
+      throw invariantError(
+        "PINNED",
+        `auditModelId('${query}') expected (${expectedCanon}, ${expectedStrategy}), got (${res.canonical_id}, ${res.match_strategy}).`,
+      );
+    }
   }
 
   return {

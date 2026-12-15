@@ -514,12 +514,22 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
       "gpt-5.4-pro",
       "gemini-2.5-pro",
       "deepseek-v4-pro",
+      "deepseek-v4.1-flash-1214",
+      "gpt-4.5-preview",
       "kimi-k3.1-pro",
     ]) {
       expect(resolveModelMatchWithStrategy(realModelId, seed.models, seedNow)).toMatchObject({
-        model: { canonical_id: realModelId },
+        model: {
+          canonical_id: realModelId === "deepseek-v4.1-flash-1214" ? "deepseek-flash" : realModelId,
+        },
         strategy: "exact",
       });
     }
+    expect(
+      resolveModelMatchWithStrategy("deepseek/deepseek-v4.1-flash-1214", seed.models, seedNow),
+    ).toMatchObject({
+      model: { canonical_id: "deepseek-flash", provider: "deepseek", status: "active" },
+      strategy: "normalized",
+    });
   });
 });

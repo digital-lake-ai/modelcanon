@@ -63,9 +63,10 @@ export function parseOpenAiDeprecations(
   for (const table of tables) {
     for (const row of table.rows) {
       const shutdownRaw = row["Shutdown date"] ?? "";
-      const affectedRaw = row["Affected model"] ?? row.Model ?? "";
+      const affectedRaw =
+        row["Affected model"] ?? row["Affected model or feature"] ?? row.Model ?? "";
       const statusRaw = (row.Status ?? "").toLowerCase();
-      const replacementRaw = row["Recommended replacement"] ?? "";
+      const replacementRaw = row["Recommended replacement"] ?? row["Listed replacement"] ?? "";
       const noticeRaw = row["Notice date"] ?? "";
 
       const modelIds = extractModelIds(affectedRaw);
@@ -120,7 +121,7 @@ export function parseOpenAiDeprecations(
           title: `${primaryId} shutdown scheduled for ${shutdownIso}`,
           agent_summary: `${cleanAffected} shutdown date is ${shutdownIso}; replacement: ${cleanReplacement || "see docs"}.`,
           evidence_quote:
-            `| ${shutdownIso} | ${cleanAffected} | ${row.Status ?? "Deprecated"} | ${cleanReplacement} |`.slice(
+            `| ${shutdownIso} | ${cleanAffected} | ${row.Status ?? (status === "retired" ? "Shut down" : "Deprecated")} | ${cleanReplacement} |`.slice(
               0,
               200,
             ),

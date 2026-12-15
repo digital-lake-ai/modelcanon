@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] - 2026-12-15
+
+### Added
+- **Gemini Linear HTML Table Fallback (`T1`):** Added linear `O(n)` `parseHtmlTables()` in `src/registry/providers.ts` and wired it into `parseGeminiDeprecations()` so `https://ai.google.dev/gemini-api/docs/deprecations.md.txt` continues ingesting `<table>` / `<tr>` / `<th>` / `<td>` deprecation schedules alongside Markdoc `{% table %}` blocks, with HTML5 tag-start guards in `stripHtmlToText()` preserving literal `<` comparisons such as `< 200k`.
+- **OpenAI `Past deprecations` Column Support (`T1`):** Extended `parseOpenAiDeprecations()` to parse `"Affected model or feature"` and `"Listed replacement"` headers alongside `"Affected model"` and `"Recommended replacement"`, ingesting retired historical models (`gpt-4.5-preview`, `o1-mini`, `chatgpt-4o-latest`, `gpt-4-32k`, `gpt-3.5-turbo-0613`) with accurate `"Shut down"` evidence quotes while skipping non-model feature rows.
+
+### Changed
+- **December 15 Seed Refresh & `0.4.3` Parity Sync (`T2`-`T5`):** Rebuilt `data/seed.json` (`576` models: `277` active, `134` deprecated, `165` retired; `247` events), retiring `gemini-4-argon` on `2026-12-15` (`replacement_id: "gemini-4-carbon"`) and ingesting `DeepSeek-V4.1-Flash-1214` (`deepseek-flash` alias + `evt_deepseek_20261214_deepseek-v4-1-flash-1214-update`), codified `v0.4.3` seed integrity invariants in `scripts/build-seed.mjs`, updated cold-start, normalization, and ranking tests, and synchronized `CACHE_PACKAGE_VERSION` plus all `12` package surfaces to `0.4.3` with zero changes to `src/schema/models.ts`, `src/mcp/tools.ts`, or dependencies.
+
 ## [0.4.2] - 2026-12-13
 
 ### Added

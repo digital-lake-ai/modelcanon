@@ -53,6 +53,12 @@ describe("Generational and base-model listing ranker", () => {
       variantRank: 2,
       isSnapshot: true,
     });
+    expect(parseModelShape("deepseek-v4.1-flash-1214")).toMatchObject({
+      generation: [4, 1],
+      tierRank: 2,
+      variantRank: 2,
+      isSnapshot: true,
+    });
     expect(parseModelShape("imagen-3.0-fast-generate-001")).toMatchObject({
       generation: [3, 0],
       isSnapshot: true,
@@ -130,7 +136,7 @@ describe("Generational and base-model listing ranker", () => {
   it("ranks flagship base models first across all 8 providers in data/seed.json", () => {
     const seedPath = resolve(import.meta.dirname, "../data/seed.json");
     const seed = JSON.parse(readFileSync(seedPath, "utf8")) as CatalogSnapshot;
-    const now = new Date("2026-12-04T00:00:00Z");
+    const now = new Date("2026-12-15T00:00:00Z");
 
     const openaiTop = listActiveModels(seed, { provider: "openai", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
