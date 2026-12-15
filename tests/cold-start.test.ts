@@ -116,6 +116,24 @@ describe("Cold-start offline fallback via bundled data/seed.json", () => {
         expect(activeIds).not.toContain("gemini-4-argon");
         expect(activeIds).toContain("gemini-4-carbon");
 
+        const dsFlashRes = await client.callTool({
+          name: "audit_model_id",
+          arguments: { model_id: "deepseek-v4.1-flash-1214" },
+        });
+        const dsFlashPayload = dsFlashRes.structuredContent as Record<string, unknown>;
+        expect(dsFlashPayload.canonical_id).toBe("deepseek-flash");
+        expect(dsFlashPayload.status).toBe("active");
+        expect(dsFlashPayload.match_strategy).toBe("exact");
+
+        const gpt45Res = await client.callTool({
+          name: "audit_model_id",
+          arguments: { model_id: "gpt-4.5-preview" },
+        });
+        const gpt45Payload = gpt45Res.structuredContent as Record<string, unknown>;
+        expect(gpt45Payload.canonical_id).toBe("gpt-4.5-preview");
+        expect(gpt45Payload.status).toBe("retired");
+        expect(gpt45Payload.replacement_id).toBe("gpt-4.1");
+
         const upcomingRes = await client.readResource({
           uri: "modelcanon://deprecations/upcoming",
         });
