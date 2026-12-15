@@ -140,6 +140,160 @@ export function parseMarkdocTables(markdown: string): ParsedTable[] {
   return tables;
 }
 
+/**
+ * Linear-time HTML `<table>` extractor for provider docs that emit HTML tables instead of Markdown.
+ */
+export function parseHtmlTables(html: string): ParsedTable[] {
+  const tables: ParsedTable[] = [];
+  let pos = 0;
+  let tableDepth = 0;
+  let headers: string[] = [];
+  let rows: Array<Record<string, string>> = [];
+  let inRow = false;
+  let rowCells: string[] = [];
+  let cellTag: "th" | "td" | null = null;
+  let cellStart = -1;
+
+  const closeCell = (endIdx: number) => {
+    if (cellTag !== null && cellStart >= 0) {
+      const rawCell = html.slice(cellStart, endIdx);
+      const cellText = stripHtmlToText(rawCell, false).replace(/\s+/g, " ").trim();
+      rowCells.push(cellText);
+      cellTag = null;
+      cellStart = -1;
+    }
+  };
+
+  const closeRow = () => {
+    if (!inRow) return;
+    if (headers.length === 0) {
+      if (rowCells.some((c) => c.length > 0)) {
+        headers = rowCells;
+      }
+    } else if (rowCells.length > 0) {
+      const row: Record<string, string> = {};
+      headers.forEach((h, idx) => {
+        row[h] = rowCells[idx] ?? "";
+      });
+      rows.push(row);
+    }
+    inRow = false;
+    rowCells = [];
+  };
+
+  const closeTable = () => {
+    closeRow();
+    if (headers.length > 0 && rows.length > 0) {
+      tables.push({ headers, rows });
+    }
+    tableDepth = 0;
+    headers = [];
+    rows = [];
+  };
+
+  while (pos < html.length) {
+    const lt = html.indexOf("<", pos);
+    if (lt === -1) break;
+
+    if (html.startsWith("<!--", lt)) {
+      const commentEnd = html.indexOf("-->", lt + 4);
+      if (commentEnd === -1) break;
+      pos = commentEnd + 3;
+      continue;
+    }
+
+    const nextCh = html[lt + 1];
+    if (!nextCh || !/[a-zA-Z/?!]/.test(nextCh)) {
+      pos = lt + 1;
+      continue;
+    }
+
+    const gt = html.indexOf(">", lt + 1);
+    if (gt === -1) break;
+
+    const rawTag = html.slice(lt + 1, gt).trim();
+    pos = gt + 1;
+
+    if (!rawTag || rawTag.startsWith("!") || rawTag.startsWith("?")) {
+      continue;
+    }
+
+    const isClose = rawTag.startsWith("/");
+    const selfClosing = !isClose && rawTag.endsWith("/");
+    const tagBody = isClose ? rawTag.slice(1).trimStart() : rawTag;
+    const tagName = tagBody.split(/[\s/]/, 1)[0]?.toLowerCase() ?? "";
+
+    if (!isClose && !selfClosing && (tagName === "script" || tagName === "style")) {
+      const closeRe = tagName === "script" ? /<\/script\s*>/gi : /<\/style\s*>/gi;
+      closeRe.lastIndex = pos;
+      const closeMatch = closeRe.exec(html);
+      if (!closeMatch) break;
+      pos = closeRe.lastIndex;
+      continue;
+    }
+
+    if (tableDepth === 0) {
+      if (!isClose && !selfClosing && tagName === "table") {
+        tableDepth = 1;
+        headers = [];
+        rows = [];
+        inRow = false;
+        rowCells = [];
+        cellTag = null;
+        cellStart = -1;
+      }
+      continue;
+    }
+
+    if (tableDepth > 1) {
+      if (!isClose && !selfClosing && tagName === "table") {
+        tableDepth += 1;
+      } else if (isClose && tagName === "table") {
+        tableDepth -= 1;
+      }
+      continue;
+    }
+
+    if (!isClose && !selfClosing && tagName === "table") {
+      tableDepth = 2;
+    } else if (isClose && tagName === "table") {
+      closeCell(lt);
+      closeTable();
+    } else if (!isClose && tagName === "tr") {
+      closeCell(lt);
+      closeRow();
+      inRow = true;
+      rowCells = [];
+    } else if (isClose && tagName === "tr") {
+      closeCell(lt);
+      closeRow();
+    } else if (!isClose && (tagName === "th" || tagName === "td")) {
+      if (!inRow) {
+        inRow = true;
+        rowCells = [];
+      }
+      closeCell(lt);
+      if (selfClosing) {
+        rowCells.push("");
+      } else {
+        cellTag = tagName;
+        cellStart = pos;
+      }
+    } else if (isClose && (tagName === "th" || tagName === "td")) {
+      if (cellTag !== null) {
+        closeCell(lt);
+      }
+    }
+  }
+
+  if (tableDepth === 1) {
+    closeCell(html.length);
+    closeTable();
+  }
+
+  return tables;
+}
+
 export const DEPRECATION_SIGNAL_REGEX =
   /\b(?:deprecat|retir|sunset|discontinu)\w*|\bshut\s?down\b|\bautomatically route\b/i;
 
@@ -481,6 +635,13 @@ export function stripHtmlToText(html: string, preserveBlockNewlines = false): st
     }
     if (lt > pos) {
       chunks.push(html.slice(pos, lt));
+    }
+
+    const nextCh = html[lt + 1];
+    if (!nextCh || !/[a-zA-Z/?!]/.test(nextCh)) {
+      chunks.push("<");
+      pos = lt + 1;
+      continue;
     }
 
     const gt = html.indexOf(">", lt + 1);

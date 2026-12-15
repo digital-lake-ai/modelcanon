@@ -7,6 +7,7 @@ import {
   type ProviderIngestionResult,
   type ProviderModelPatch,
   parseFlexibleDate,
+  parseHtmlTables,
   parseMarkdocTables,
   stripMarkdownNoise,
 } from "../registry/providers.js";
@@ -26,7 +27,8 @@ export function parseGeminiDeprecations(
 ): { models: ProviderModelPatch[]; events: UpdateEvent[] } {
   const models: ProviderModelPatch[] = [];
   const events: UpdateEvent[] = [];
-  const tables = parseMarkdocTables(markdown);
+  const markdocTables = parseMarkdocTables(markdown);
+  const tables = [...markdocTables, ...parseHtmlTables(markdown)];
   const todayIso = detectedAt.slice(0, 10);
   const editorialDates = changelogMarkdown
     ? extractEditorialDeprecationDates(changelogMarkdown, todayIso)
@@ -34,9 +36,10 @@ export function parseGeminiDeprecations(
 
   for (const table of tables) {
     for (const row of table.rows) {
-      const modelCell = row.Model ?? row["Model ID"] ?? "";
-      const shutdownCell = row["Shutdown date"] ?? "";
-      const replacementCell = row["Recommended replacement"] ?? "";
+      const modelCell = row.Model ?? row["Model ID"] ?? row["Model name"] ?? "";
+      const shutdownCell = row["Shutdown date"] ?? row["Shutdown Date"] ?? "";
+      const replacementCell =
+        row["Recommended replacement"] ?? row["Recommended Replacement"] ?? "";
       const modelIds = extractModelIds(modelCell);
       if (modelIds.length === 0) continue;
 

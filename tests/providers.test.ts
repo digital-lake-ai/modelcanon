@@ -15,6 +15,7 @@ import {
   extractModelIds,
   getProviderAdapters,
   ingestFullCatalog,
+  parseHtmlTables,
 } from "../src/registry/providers.js";
 
 function fixture(name: string): string {
@@ -95,6 +96,15 @@ describe("Provider registry and 5 official adapters", () => {
     const gpt41 = openai.models.find((m) => m.canonical_id === "gpt-4.1-2025-04-14");
     expect(gpt41?.shutdown_date).toBe("2027-01-14");
     expect(gpt41?.replacement_id).toBe("gpt-6-luna");
+    const gpt45 = openai.models.find((m) => m.canonical_id === "gpt-4.5-preview");
+    expect(gpt45).toMatchObject({
+      status: "retired",
+      shutdown_date: "2025-07-07",
+      deprecation_date: "2025-04-14",
+      replacement_id: "gpt-4.1",
+    });
+    const gpt45Event = openai.events.find((e) => e.models_affected.includes("gpt-4.5-preview"));
+    expect(gpt45Event?.evidence_quote).toContain("| Shut down |");
 
     const dsDocs = parseDeepSeekDocs(
       fixture("deepseek-pricing.sample.md"),
@@ -860,5 +870,59 @@ describe("Provider registry and 5 official adapters", () => {
       model: { canonical_id: "gpt-5.6-cyber" },
       strategy: "normalized",
     });
+  });
+
+  it("falls back to linear HTML tables for Gemini deprecations and handles malformed HTML cleanly", () => {
+    const htmlDep = [
+      "## Gemini 4 Argon models",
+      "<!-- <table><tr><th>Ignored</th></tr><tr><td>fake</td></tr></table> -->",
+      "<script>const x = '<table><tr><th>Model</th></tr><tr><td>gemini-fake</td></tr></table>';</script>",
+      '<table class="devsite-table">',
+      "  <thead>",
+      '    <tr><th scope="col">Model</th><th scope="col">Release date</th><th scope="col">Shutdown date</th><th scope="col">Recommended replacement</th></tr>',
+      "  </thead>",
+      "  <tbody>",
+      "    <tr>",
+      "      <td><code>gemini-4-argon</code></td>",
+      "      <td>March 1, 2026</td>",
+      "      <td>December 15, 2026</td>",
+      '      <td><a href="https://ai.google.dev/gemini-api/docs/models#gemini-4-carbon"><code>gemini-4-carbon</code></a> (effective December 15, 2026, requests &lt; 200k tokens automatically route to <code>gemini-4-carbon</code>)</td>',
+      "    </tr>",
+      "  </tbody>",
+      "</table>",
+    ].join("\n");
+
+    const parsedHtml = parseGeminiDeprecations(
+      htmlDep,
+      "2026-12-15T08:00:00Z",
+      new Date("2026-12-15T08:00:00Z"),
+    );
+    expect(parsedHtml.models).toEqual([
+      {
+        canonical_id: "gemini-4-argon",
+        provider: "gemini",
+        status: "retired",
+        deprecation_date: null,
+        shutdown_date: "2026-12-15",
+        replacement_id: "gemini-4-carbon",
+        api_constraints: [
+          "gemini-4-carbon (effective December 15, 2026, requests < 200k tokens automatically route to gemini-4-carbon )",
+        ],
+        official_url: "https://ai.google.dev/gemini-api/docs/deprecations.md.txt",
+      },
+    ]);
+    expect(parsedHtml.events).toHaveLength(1);
+    expect(parsedHtml.events[0]).toMatchObject({
+      id: "evt_gemini_dep_gemini-4-argon_20261215",
+      severity: "critical",
+      published_at: "2026-12-15",
+      effective_date: "2026-12-15",
+    });
+
+    const malformed = `<table><tr><th>Model</th><th>Shutdown date</th></tr><tr><td>< 200k gemini-2.5-pro${"<td".repeat(5000)}`;
+    const start = Date.now();
+    const malformedTables = parseHtmlTables(malformed);
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(malformedTables[0]?.rows[0]?.Model).toContain("< 200k gemini-2.5-pro");
   });
 });
