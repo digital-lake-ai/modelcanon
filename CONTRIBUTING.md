@@ -21,7 +21,7 @@ npm test
 
 ## Versioning & Release Parity
 
-ModelCanon follows [Semantic Versioning](https://semver.org/). Keep all six version surfaces synchronized using:
+ModelCanon follows [Semantic Versioning](https://semver.org/). Keep all 12 version surfaces synchronized using:
 
 ```bash
 npm run version:check
@@ -35,6 +35,12 @@ Synchronized surfaces:
 4. `pyproject.toml` (`[project] version`)
 5. `python/modelcanon_mcp/__init__.py` (`__version__`)
 6. `src/cli.ts` (`getCliVersion()`)
+7. `src/mcp/server.ts` (`MCP_SERVER_VERSION`)
+8. `src/http/fetcher.ts` (`User-Agent` header `ModelCanon/<version>`)
+9. `src/store/cache.ts` (`CACHE_PACKAGE_VERSION`)
+10. `Dockerfile` (`org.opencontainers.image.version` label)
+11. `llms.txt` (`(v<version>)` header)
+12. `.github/ISSUE_TEMPLATE/bug-report.yml` (`placeholder`)
 
 ## Pull Request Guidelines
 - Open an issue or reference an existing issue before starting feature work.

@@ -53,12 +53,12 @@ Every query is cited with primary official URLs and falls back instantaneously (
 | :--- | :--- | :--- | :--- |
 | **Google Gemini** | `gemini` | `deprecations.md.txt`, `changelog.md.txt`, `llms.txt` | `GEMINI_API_KEY` (`GET /v1beta/models`) |
 | **Anthropic Claude** | `claude` | `model-deprecations.md`, `release-notes/overview.md`, `llms.txt` | `ANTHROPIC_API_KEY` (`GET /v1/models`) |
-| **OpenAI** | `openai` | `deprecations.md`, `changelog.md`, `news/rss.xml` | `OPENAI_API_KEY` (`GET /v1/models`) |
-| **DeepSeek** | `deepseek` | `api-docs.deepseek.com/updates` | `DEEPSEEK_API_KEY` (`GET /models`) |
+| **OpenAI** | `openai` | `models.md`, `deprecations.md`, `changelog.md`, `news/rss.xml` | `OPENAI_API_KEY` (`GET /v1/models`) |
+| **DeepSeek** | `deepseek` | `api-docs.deepseek.com/quick_start/pricing.md`, `updates.md` | `DEEPSEEK_API_KEY` (`GET /models`) |
 | **Moonshot AI (Kimi)** | `kimi` | `platform.kimi.ai/docs/models.md`, `llms.txt`, `pricing/chat.md` | `MOONSHOT_API_KEY` (`GET /v1/models`) |
-| **xAI Grok** | `xai` | `docs.x.ai/developers/models.md`, `release-notes.md` | `XAI_API_KEY` (`GET /v1/models`) |
-| **Z.ai GLM** | `zai` | `docs.z.ai/guides/overview/pricing.md`, `release-notes.md` | `models.dev` / `LiteLLM` |
-| **Alibaba Qwen** | `qwen` | `model-studio/models.md`, `newly-released-models.md`, `api-compatibility-upgrade-notice.md` | `models.dev` / `DashScope` (`qwen*` / `qwq*`) |
+| **xAI Grok** | `xai` | `docs.x.ai/developers/models.md`, `release-notes.md`, `llms.txt` | `XAI_API_KEY` (`GET /v1/models`) |
+| **Z.ai GLM** | `zai` | `docs.z.ai/guides/overview/pricing.md`, `release-notes.md`, `llms.txt` | `models.dev` / `LiteLLM` |
+| **Alibaba Qwen** | `qwen` | `model-studio/models.md`, `newly-released-models.md`, `model-depreciation.md`, `api-compatibility-upgrade-notice.md` | `models.dev` / `DashScope` (`qwen*` / `qwq*`) |
 
 Specs, context windows, output limits, and per-1M token pricing are deterministically enriched via `models.dev/api.json` (`GET`-only) and LiteLLM's open catalog and changelog RSS. No LLMs are invoked at runtime.
 
