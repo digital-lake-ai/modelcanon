@@ -145,13 +145,10 @@ const DISPLAY_VENDOR_WORDS = [
   "zai",
 ] as const;
 
-const ORCHESTRATOR_PAREN_REGEX =
-  /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator\s*\(\s*([^)]+?)\s*\)$/;
+const ORCHESTRATOR_HEAD_REGEX =
+  /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator(?=$|[\s(:-])/;
 const ORCHESTRATOR_HYPHEN_REGEX =
   /^(?:(?:google|gemini)\/)?gemini-(?:pro-)?orchestrator-([a-z0-9._-]+)$/;
-const ORCHESTRATOR_LABEL_PREFIX_REGEX =
-  /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator(?:\s*[:-]\s*|\s+)(.+)$/;
-const BARE_ORCHESTRATOR_REGEX = /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator$/;
 const GEMINI_BUILDER_CODENAMES = new Set(["helium", "hydrogen"]);
 const GEMINI_4_ELEMENT_REGEX = /^gemini-4-(carbon|neon|argon|helium|hydrogen)(?=-|$)/;
 
@@ -648,6 +645,61 @@ function matchedResolution(
   return { model, strategy, candidates: [], ambiguousProvider: null };
 }
 
+type OrchestratorAction =
+  | { kind: "bare" }
+  | { kind: "hyphen"; token: string }
+  | { kind: "paren" | "prefix"; inner: string };
+
+function extractOrchestratorAction(trimmed: string): OrchestratorAction | null {
+  const headMatch = ORCHESTRATOR_HEAD_REGEX.exec(trimmed);
+  if (headMatch) {
+    const tailAfterHead = trimmed.slice(headMatch[0].length).trimStart();
+    if (!tailAfterHead) {
+      return { kind: "bare" };
+    }
+    if (
+      tailAfterHead.startsWith("(") &&
+      tailAfterHead.endsWith(")") &&
+      tailAfterHead.indexOf(")") === tailAfterHead.length - 1
+    ) {
+      const inner = tailAfterHead.slice(1, -1).trim();
+      return inner ? { kind: "paren", inner } : null;
+    }
+  }
+
+  const withoutTag = stripTrailingClientTag(trimmed);
+  const hyphenMatch = ORCHESTRATOR_HYPHEN_REGEX.exec(withoutTag);
+  if (hyphenMatch) {
+    return { kind: "hyphen", token: hyphenMatch[1] };
+  }
+
+  const headWithoutTag = ORCHESTRATOR_HEAD_REGEX.exec(withoutTag);
+  if (!headWithoutTag) {
+    return null;
+  }
+
+  const tail = withoutTag.slice(headWithoutTag[0].length);
+  if (!tail) {
+    return { kind: "bare" };
+  }
+  if (tail.startsWith("(")) {
+    return null;
+  }
+
+  let idx = 0;
+  while (idx < tail.length && /\s/.test(tail[idx])) {
+    idx += 1;
+  }
+  if (idx < tail.length && (tail[idx] === ":" || tail[idx] === "-")) {
+    idx += 1;
+    while (idx < tail.length && /\s/.test(tail[idx])) {
+      idx += 1;
+    }
+  }
+  const inner = tail.slice(idx).trim();
+  return inner ? { kind: "prefix", inner } : null;
+}
+
 function unwrapOrchestratorTarget(
   innerRaw: string,
   models: readonly ModelRecord[],
@@ -714,31 +766,14 @@ function resolveModelMatchInternal(
 
   // (B) G3 Orchestrator check (before stripTrailingClientTag, skipped if rawModelId.length > 256)
   if (allowDisplay && allowOrchestratorUnwrap) {
-    const parenMatch = ORCHESTRATOR_PAREN_REGEX.exec(trimmed);
-    if (parenMatch) {
-      const token = parenMatch[1].trim();
-      if (/^[a-z0-9._-]+$/.test(token)) {
-        if (BARE_HARNESS_NAMES.has(token)) {
-          recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
-        } else {
-          const resolved = resolveProviderCodename("gemini", token, models, now, recordAmbiguity);
-          if (resolved) {
-            return matchedResolution(resolved, "family_inferred");
-          }
-        }
-      } else {
-        const unwrapped = unwrapOrchestratorTarget(token, models, now, recordAmbiguity);
-        if (unwrapped) {
-          return unwrapped;
-        }
-      }
-    } else {
-      const withoutTagForOrch = stripTrailingClientTag(trimmed);
-      const hyphenMatch = ORCHESTRATOR_HYPHEN_REGEX.exec(withoutTagForOrch);
-      if (hyphenMatch) {
+    const action = extractOrchestratorAction(trimmed);
+    if (action) {
+      if (action.kind === "bare") {
+        recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
+      } else if (action.kind === "hyphen") {
         const resolved = resolveProviderCodename(
           "gemini",
-          hyphenMatch[1],
+          action.token,
           models,
           now,
           recordAmbiguity,
@@ -746,15 +781,25 @@ function resolveModelMatchInternal(
         if (resolved) {
           return matchedResolution(resolved, "family_inferred");
         }
-      } else if (BARE_ORCHESTRATOR_REGEX.test(withoutTagForOrch)) {
-        recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
-      } else {
-        const prefixMatch = ORCHESTRATOR_LABEL_PREFIX_REGEX.exec(withoutTagForOrch);
-        if (prefixMatch) {
-          const unwrapped = unwrapOrchestratorTarget(prefixMatch[1], models, now, recordAmbiguity);
-          if (unwrapped) {
-            return unwrapped;
+      } else if (action.kind === "paren" && /^[a-z0-9._-]+$/.test(action.inner)) {
+        if (BARE_HARNESS_NAMES.has(action.inner)) {
+          recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
+        } else {
+          const resolved = resolveProviderCodename(
+            "gemini",
+            action.inner,
+            models,
+            now,
+            recordAmbiguity,
+          );
+          if (resolved) {
+            return matchedResolution(resolved, "family_inferred");
           }
+        }
+      } else {
+        const unwrapped = unwrapOrchestratorTarget(action.inner, models, now, recordAmbiguity);
+        if (unwrapped) {
+          return unwrapped;
         }
       }
     }

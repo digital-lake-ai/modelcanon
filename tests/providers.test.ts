@@ -19,6 +19,7 @@ import {
   ingestFullCatalog,
   parseFlexibleDate,
   parseHtmlTables,
+  stripMarkdownNoise,
 } from "../src/registry/providers.js";
 
 function fixture(name: string): string {
@@ -988,5 +989,44 @@ describe("Provider registry and 5 official adapters", () => {
     expect(
       classifyUpdateText("The new SDK and CLI versions also have breaking changes."),
     ).toMatchObject({ category: "breaking_change", severity: "critical" });
+
+    const multiAnchorEvents = extractDatedChangelogEvents(
+      [
+        "## December 18, 2026 {#12-18-2026} {% id=dec-18 %}",
+        "",
+        "* **Gemini Helium (`gemini-helium`) GA**: Released `gemini-helium` today.",
+      ].join("\n"),
+      {
+        provider: "gemini",
+        sourceUrl: "https://ai.google.dev/gemini-api/docs/changelog.md.txt",
+        detectedAt: "2026-12-20T08:00:00Z",
+      },
+    );
+    expect(multiAnchorEvents).toHaveLength(1);
+    expect(multiAnchorEvents[0]?.published_at).toBe("2026-12-18");
+  });
+
+  it("parses changelog headings and brace anchors in linear time under adversarial inputs", () => {
+    const adversarialDoc = [
+      `## ${"a".repeat(50_000)}${" ".repeat(50_000)}`,
+      `## ${"{#a} ".repeat(20_000)}`,
+      `## ${"{% ".repeat(20_000)}`,
+      `### December 18, 2026 ${"{#12-18-2026}".repeat(500)}`,
+      "* **Gemini Helium (`gemini-helium`) GA**: Released `gemini-helium` today.",
+    ].join("\n");
+
+    const start = Date.now();
+    const events = extractDatedChangelogEvents(adversarialDoc, {
+      provider: "gemini",
+      sourceUrl: "https://ai.google.dev/gemini-api/docs/changelog.md.txt",
+      detectedAt: "2026-12-20T08:00:00Z",
+    });
+    const editorial = extractEditorialDeprecationDates(adversarialDoc, "2026-12-20");
+    expect(parseFlexibleDate(`December 18, 2026 ${"{% ".repeat(10_000)}`)).toBeNull();
+    expect(stripMarkdownNoise(`text ${"{#".repeat(10_000)}`)).toContain("text");
+    expect(Date.now() - start).toBeLessThan(200);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.published_at).toBe("2026-12-18");
+    expect(editorial.size).toBe(0);
   });
 });

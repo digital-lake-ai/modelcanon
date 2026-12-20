@@ -328,7 +328,61 @@ export function splitTopLevelBulletItems(rawBlock: string): string[] {
   return items;
 }
 
-const DATED_CHANGELOG_HEADING_REGEX = /^(#{2,3})\s+(.+?)(?:\s*\{(?:%\s*id=[^%]+%|#[^}\s]+)\})*\s*$/;
+const DATED_HEADING_PREFIX_REGEX = /^(#{2,3})\s+/;
+
+function stripTrailingHeadingAnchors(raw: string): string {
+  let text = raw.trimEnd();
+  while (text.endsWith("}")) {
+    const openIdx = text.lastIndexOf("{");
+    if (openIdx === -1) break;
+    const tag = text.slice(openIdx);
+    const isIdTag = tag.startsWith("{%") && tag.endsWith("%}") && /\bid=/.test(tag.slice(2, -2));
+    const isAnchorTag = tag.startsWith("{#") && !/\s/.test(tag);
+    if (!isIdTag && !isAnchorTag) break;
+    text = text.slice(0, openIdx).trimEnd();
+  }
+  return text;
+}
+
+function stripBraceTagBlocks(
+  text: string,
+  open: string,
+  close: string,
+  replacement: string,
+): string {
+  let pos = 0;
+  const out: string[] = [];
+  while (pos < text.length) {
+    const start = text.indexOf(open, pos);
+    if (start === -1) {
+      out.push(text.slice(pos));
+      break;
+    }
+    const end = text.indexOf(close, start + open.length);
+    if (end === -1) {
+      out.push(text.slice(pos));
+      break;
+    }
+    out.push(text.slice(pos, start), replacement);
+    pos = end + close.length;
+  }
+  return out.join("");
+}
+
+function parseDatedHeadingLine(
+  line: string,
+  sectionYear: string | null,
+): { date: string; isMajorHeading: boolean } | null {
+  const trimmed = line.trim();
+  const prefixMatch = DATED_HEADING_PREFIX_REGEX.exec(trimmed);
+  if (!prefixMatch) return null;
+  const isMajorHeading = prefixMatch[1] === "##";
+  const headingText = stripTrailingHeadingAnchors(trimmed.slice(prefixMatch[0].length));
+  const date = isMajorHeading
+    ? parseFlexibleDate(headingText)
+    : parseFlexibleDate(headingText, sectionYear ?? undefined);
+  return date ? { date, isMajorHeading } : null;
+}
 
 export function extractEditorialDeprecationDates(
   changelogMarkdown: string,
@@ -359,23 +413,15 @@ export function extractEditorialDeprecationDates(
   };
 
   for (const line of changelogMarkdown.split(/\r?\n/)) {
-    const headingMatch = DATED_CHANGELOG_HEADING_REGEX.exec(line.trim());
-    if (headingMatch) {
-      const hashes = headingMatch[1];
-      const headingText = headingMatch[2];
-      const maybeDate: string | null =
-        hashes === "##"
-          ? parseFlexibleDate(headingText)
-          : parseFlexibleDate(headingText, sectionYear ?? undefined);
-      if (maybeDate) {
-        scanSection();
-        currentDate = maybeDate;
-        if (hashes === "##" || !sectionYear) {
-          sectionYear = maybeDate.slice(0, 4);
-        }
-        buffer = [];
-        continue;
+    const parsedHeading = parseDatedHeadingLine(line, sectionYear);
+    if (parsedHeading) {
+      scanSection();
+      currentDate = parsedHeading.date;
+      if (parsedHeading.isMajorHeading || !sectionYear) {
+        sectionYear = parsedHeading.date.slice(0, 4);
       }
+      buffer = [];
+      continue;
     }
     if (currentDate) {
       buffer.push(line);
@@ -502,23 +548,15 @@ export function extractDatedChangelogEvents(
   };
 
   for (const line of lines) {
-    const headingMatch = DATED_CHANGELOG_HEADING_REGEX.exec(line.trim());
-    if (headingMatch) {
-      const hashes = headingMatch[1];
-      const headingText = headingMatch[2];
-      const maybeDate: string | null =
-        hashes === "##"
-          ? parseFlexibleDate(headingText)
-          : parseFlexibleDate(headingText, sectionYear ?? undefined);
-      if (maybeDate) {
-        flushSection();
-        currentDate = maybeDate;
-        if (hashes === "##" || !sectionYear) {
-          sectionYear = maybeDate.slice(0, 4);
-        }
-        buffer = [];
-        continue;
+    const parsedHeading = parseDatedHeadingLine(line, sectionYear);
+    if (parsedHeading) {
+      flushSection();
+      currentDate = parsedHeading.date;
+      if (parsedHeading.isMajorHeading || !sectionYear) {
+        sectionYear = parsedHeading.date.slice(0, 4);
       }
+      buffer = [];
+      continue;
     }
     if (currentDate) {
       buffer.push(line);
@@ -537,10 +575,9 @@ const MONTH_DAY_HEADING_REGEX =
   /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}$/i;
 
 export function parseFlexibleDate(raw: string, fallbackYear?: string): string | null {
-  const cleaned = raw
-    .replace(/\*\*/g, "")
-    .replace(/\{%[\s\S]*?%\}/g, "")
-    .replace(/\{#[^}\s]+\}/g, "")
+  const withoutTags = stripBraceTagBlocks(raw.replace(/\*\*/g, ""), "{%", "%}", "");
+  const cleaned = withoutTags
+    .replace(/\{#[^}{\s]+\}/g, "")
     .replace(/,/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -684,13 +721,12 @@ export function stripHtmlToText(html: string, preserveBlockNewlines = false): st
 }
 
 export function stripMarkdownNoise(text: string): string {
-  const noLinks = text
+  const withoutLinks = text
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/^\s*[-*]\s+/gm, "")
-    .replace(/\{%[\s\S]*?%\}/g, " ")
-    .replace(/\{#[^}\s]+\}/g, " ");
+    .replace(/^\s*[-*]\s+/gm, "");
+  const noLinks = stripBraceTagBlocks(withoutLinks, "{%", "%}", " ").replace(/\{#[^}{\s]+\}/g, " ");
   return stripHtmlToText(noLinks, false).replace(/\s+/g, " ").trim();
 }
 

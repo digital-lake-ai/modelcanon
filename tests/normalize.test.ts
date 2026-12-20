@@ -628,5 +628,42 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
     expect(bareOrch.strategy).toBe("ambiguous");
     expect(bareOrch.ambiguousProvider).toBe("gemini");
     expect(bareOrch.candidates).toEqual(["gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"]);
+
+    expect(
+      resolveModelMatchWithStrategy("Orchestrator: Gemini Carbon High", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-4-carbon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(
+      resolveModelMatchWithStrategy(
+        "Orchestrator (Claude Opus 5.5 Medium)",
+        geminiElemCatalog,
+        NOW,
+      ),
+    ).toMatchObject({
+      model: { canonical_id: "claude-opus-5-5", provider: "claude" },
+      strategy: "normalized",
+    });
+  });
+
+  it("handles adversarial orchestrator paren and whitespace strings in linear time", () => {
+    const adversarialInputs = [
+      `orchestrator(${" ".repeat(50_000)}`,
+      `orchestrator(${" ".repeat(50_000)}x`,
+      `orchestrator ${" ".repeat(50_000)}\n`,
+      `orchestrator ${" ".repeat(50_000)}\nx`,
+      "orchestrator (neon",
+    ];
+    const start = Date.now();
+    for (const input of adversarialInputs) {
+      expect(resolveModelMatchWithStrategy(input, CATALOG, NOW)).toEqual({
+        model: null,
+        strategy: "none",
+        candidates: [],
+        ambiguousProvider: null,
+      });
+    }
+    expect(Date.now() - start).toBeLessThan(200);
   });
 });
