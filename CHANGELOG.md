@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4] - 2026-12-20
+
+### Added
+- **Gemini Element Ranking, Generationless Resolution & Multi-Word Orchestrator Labels (`T2`):** Added `"eap"` to `MODIFIER_TOKENS` and `VARIANT_TOKENS` in `src/domain/rank.ts`, updated `FLAGSHIP_MODEL_REGEX` and `parseModelShape()` to infer generation `4` for generationless Gemini element models while ranking tier-0 element flagships (`carbon`, `neon`, `argon`) ahead of tier-1 builders (`gemini-helium` succeeding `gemini-4-hydrogen`), added generationless element normalization and `gemini-4-helium` -> `gemini-helium` folding in `src/domain/normalize.ts` (`"Gemini Carbon High"`, `"gemini-helium"`, `"gemini/helium"`, `"gemini-4-helium"`), and added multi-word `Orchestrator` unwrapping (`"Orchestrator Gemini Carbon High"`, `"Orchestrator Gemini Neon Medium"`, `"Orchestrator Claude Opus 5.5 Medium"`) while excluding builder codenames (`helium`, `hydrogen`) from bare `Orchestrator` candidates.
+
+### Fixed
+- **Google `{#MM-DD-YYYY}` Changelog Heading Anchors & SDK Beta Caveats (`T3`):** Stripped Google `{#MM-DD-YYYY}` Markdown heading anchors in `src/registry/providers.ts` (`DATED_CHANGELOG_HEADING_REGEX`, `parseFlexibleDate()`, and `stripMarkdownNoise()`) so `## December 18, 2026 {#12-18-2026}` (`gemini-helium` GA release) and `## December 15, 2026 {#12-15-2026}` (`gemini-4-argon` deprecation) parse cleanly, and ignored hypothetical `"can include breaking changes"` SDK beta caveats in `classifyUpdateText()` while keeping real breaking-change announcements at `critical` severity.
+
+### Changed
+- **DevDependency Upgrades, December 20 Seed Refresh & 12-Surface `0.4.4` Parity (`T1`, `T4`-`T6`):** Upgraded `@biomejs/biome` (`^2.6.11`, `biome.json` schema `2.6.11`) and `@types/node` (`^26.6.12`), rebuilt `data/seed.json` (`583` models: `282` active, `134` deprecated, `167` retired; `263` events), codified `v0.4.4` `gemini-helium` integrity invariants in `scripts/build-seed.mjs` and `tests/cold-start.test.ts`, and synchronized `CACHE_PACKAGE_VERSION` plus all `12` package surfaces to `0.4.4` with zero changes to `src/schema/models.ts` or `src/mcp/tools.ts`.
+
 ## [0.4.3] - 2026-12-15
 
 ### Added
