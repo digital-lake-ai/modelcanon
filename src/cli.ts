@@ -103,7 +103,7 @@ export function parseMcpCliOptions(
 }
 
 export function getCliVersion(): string {
-  return "0.4.3";
+  return "0.4.4";
 }
 
 function printHelp(): void {
