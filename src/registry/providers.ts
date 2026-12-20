@@ -328,6 +328,8 @@ export function splitTopLevelBulletItems(rawBlock: string): string[] {
   return items;
 }
 
+const DATED_CHANGELOG_HEADING_REGEX = /^(#{2,3})\s+(.+?)(?:\s*\{(?:%\s*id=[^%]+%|#[^}\s]+)\})*\s*$/;
+
 export function extractEditorialDeprecationDates(
   changelogMarkdown: string,
   todayIso: string,
@@ -357,7 +359,7 @@ export function extractEditorialDeprecationDates(
   };
 
   for (const line of changelogMarkdown.split(/\r?\n/)) {
-    const headingMatch = /^(#{2,3})\s+(.+?)(?:\s+\{%\s*id=[^%]+%\})?\s*$/.exec(line.trim());
+    const headingMatch = DATED_CHANGELOG_HEADING_REGEX.exec(line.trim());
     if (headingMatch) {
       const hashes = headingMatch[1];
       const headingText = headingMatch[2];
@@ -500,7 +502,7 @@ export function extractDatedChangelogEvents(
   };
 
   for (const line of lines) {
-    const headingMatch = /^(#{2,3})\s+(.+?)(?:\s+\{%\s*id=[^%]+%\})?\s*$/.exec(line.trim());
+    const headingMatch = DATED_CHANGELOG_HEADING_REGEX.exec(line.trim());
     if (headingMatch) {
       const hashes = headingMatch[1];
       const headingText = headingMatch[2];
@@ -538,6 +540,7 @@ export function parseFlexibleDate(raw: string, fallbackYear?: string): string | 
   const cleaned = raw
     .replace(/\*\*/g, "")
     .replace(/\{%[\s\S]*?%\}/g, "")
+    .replace(/\{#[^}\s]+\}/g, "")
     .replace(/,/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -686,10 +689,13 @@ export function stripMarkdownNoise(text: string): string {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/^\s*[-*]\s+/gm, "")
-    .replace(/\{%[\s\S]*?%\}/g, " ");
+    .replace(/\{%[\s\S]*?%\}/g, " ")
+    .replace(/\{#[^}\s]+\}/g, " ");
   return stripHtmlToText(noLinks, false).replace(/\s+/g, " ").trim();
 }
 
+const HYPOTHETICAL_BREAKING_CAVEAT_REGEX =
+  /\b(?:can|may|might|could)\s+(?:include|introduce|contain|have)\s+(?:a\s+)?breaking\s+changes?\b/g;
 const CRITICAL_BREAKING_REGEX =
   /\b(?:breaking|removed\s+parameter|no\s+longer\s+accept\w*|http\s+400|migration\s+required)\b/;
 const WARNING_REMOVAL_REGEX =
@@ -747,8 +753,10 @@ export function classifyUpdateText(
   severity: EventSeverity;
   confidence: ConfidenceLevel;
 } {
-  const lower = text.toLowerCase();
-  const titleLower = (titleHint ?? firstSentence(text, 120)).toLowerCase();
+  const lower = text.toLowerCase().replace(HYPOTHETICAL_BREAKING_CAVEAT_REGEX, " ");
+  const titleLower = (titleHint ?? firstSentence(text, 120))
+    .toLowerCase()
+    .replace(HYPOTHETICAL_BREAKING_CAVEAT_REGEX, " ");
   const titleIsDeprecation = DEPRECATION_SIGNAL_REGEX.test(titleLower);
   const hasReleaseSignal = RELEASE_SIGNAL_REGEX.test(lower);
 
