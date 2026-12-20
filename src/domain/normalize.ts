@@ -145,11 +145,12 @@ const DISPLAY_VENDOR_WORDS = [
   "zai",
 ] as const;
 
-const ORCHESTRATOR_PAREN_REGEX =
-  /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator\s*\(\s*([a-z0-9._-]+)\s*\)$/;
+const ORCHESTRATOR_HEAD_REGEX =
+  /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator(?=$|[\s(:-])/;
 const ORCHESTRATOR_HYPHEN_REGEX =
   /^(?:(?:google|gemini)\/)?gemini-(?:pro-)?orchestrator-([a-z0-9._-]+)$/;
-const BARE_ORCHESTRATOR_REGEX = /^(?:(?:google|gemini)\/)?(?:antigravity[\s-]+)?orchestrator$/;
+const GEMINI_BUILDER_CODENAMES = new Set(["helium", "hydrogen"]);
+const GEMINI_4_ELEMENT_REGEX = /^gemini-4-(carbon|neon|argon|helium|hydrogen)(?=-|$)/;
 
 const MODEL_FAMILY_PREFIX_REGEX =
   /^(?:gemini-|gemma-|genie-|claude-|gpt-|chatgpt-|codex-|o1|o3|o4|deepseek-|kimi-|moonshot-|grok-|glm-|qwen(?:\d|-)|qwq-)/;
@@ -368,6 +369,17 @@ function findDirectOrAliasMatch(
 
 function foldQwenGenerationHyphen(id: string): string {
   return id.replace(/^qwen-(\d)/, "qwen$1");
+}
+
+function foldGemini4Element(id: string): string {
+  return id.replace(GEMINI_4_ELEMENT_REGEX, "gemini-$1");
+}
+
+function stripEffortSuffix(id: string): string {
+  const effortSuffixRegex = /^qwen/i.test(id)
+    ? /-(?:minimal|low|medium|high|xhigh)$/
+    : /-(?:minimal|low|medium|high|xhigh|max)$/;
+  return id.replace(effortSuffixRegex, "");
 }
 
 function foldClaudeVersionDots(id: string): string {
@@ -617,7 +629,11 @@ function getGeminiCodenameCandidates(models: readonly ModelRecord[], now: Date):
     if (shape.isSnapshot || shape.variantRank !== 0 || shape.isAuxiliary) return false;
     const segs = m.canonical_id.toLowerCase().split("-").filter(Boolean);
     const lastSeg = segs[segs.length - 1] ?? "";
-    return /^[a-z]{3,}$/.test(lastSeg) && !MODIFIER_TOKENS.has(lastSeg);
+    return (
+      /^[a-z]{3,}$/.test(lastSeg) &&
+      !MODIFIER_TOKENS.has(lastSeg) &&
+      !GEMINI_BUILDER_CODENAMES.has(lastSeg)
+    );
   });
   return codenameModels.length > 0 ? codenameModels : activeGemini;
 }
@@ -629,10 +645,98 @@ function matchedResolution(
   return { model, strategy, candidates: [], ambiguousProvider: null };
 }
 
-export function resolveModelMatchWithStrategy(
+type OrchestratorAction =
+  | { kind: "bare" }
+  | { kind: "hyphen"; token: string }
+  | { kind: "paren" | "prefix"; inner: string };
+
+function extractOrchestratorAction(trimmed: string): OrchestratorAction | null {
+  const headMatch = ORCHESTRATOR_HEAD_REGEX.exec(trimmed);
+  if (headMatch) {
+    const tailAfterHead = trimmed.slice(headMatch[0].length).trimStart();
+    if (!tailAfterHead) {
+      return { kind: "bare" };
+    }
+    if (
+      tailAfterHead.startsWith("(") &&
+      tailAfterHead.endsWith(")") &&
+      tailAfterHead.indexOf(")") === tailAfterHead.length - 1
+    ) {
+      const inner = tailAfterHead.slice(1, -1).trim();
+      return inner ? { kind: "paren", inner } : null;
+    }
+  }
+
+  const withoutTag = stripTrailingClientTag(trimmed);
+  const hyphenMatch = ORCHESTRATOR_HYPHEN_REGEX.exec(withoutTag);
+  if (hyphenMatch) {
+    return { kind: "hyphen", token: hyphenMatch[1] };
+  }
+
+  const headWithoutTag = ORCHESTRATOR_HEAD_REGEX.exec(withoutTag);
+  if (!headWithoutTag) {
+    return null;
+  }
+
+  const tail = withoutTag.slice(headWithoutTag[0].length);
+  if (!tail) {
+    return { kind: "bare" };
+  }
+  if (tail.startsWith("(")) {
+    return null;
+  }
+
+  let idx = 0;
+  while (idx < tail.length && /\s/.test(tail[idx])) {
+    idx += 1;
+  }
+  if (idx < tail.length && (tail[idx] === ":" || tail[idx] === "-")) {
+    idx += 1;
+    while (idx < tail.length && /\s/.test(tail[idx])) {
+      idx += 1;
+    }
+  }
+  const inner = tail.slice(idx).trim();
+  return inner ? { kind: "prefix", inner } : null;
+}
+
+function unwrapOrchestratorTarget(
+  innerRaw: string,
+  models: readonly ModelRecord[],
+  now: Date,
+  recordAmbiguity: (matches: readonly ModelRecord[], explicitProvider?: ProviderId | null) => void,
+): ModelMatchResolution | null {
+  const innerSingleSpaced = innerRaw.trim().replace(/\s+/g, " ");
+  if (!innerSingleSpaced) return null;
+  if (BARE_HARNESS_NAMES.has(innerSingleSpaced)) {
+    recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
+    return null;
+  }
+
+  const innerRes = resolveModelMatchInternal(innerRaw, models, now, false);
+  if (innerRes.model) {
+    return {
+      ...innerRes,
+      strategy: innerRes.strategy === "exact" ? "normalized" : innerRes.strategy,
+    };
+  }
+  if (innerRes.strategy === "ambiguous") {
+    return innerRes;
+  }
+
+  const fallbackToken = stripEffortSuffix(collapseSpacesToHyphens(innerSingleSpaced));
+  const resolved = resolveProviderCodename("gemini", fallbackToken, models, now, recordAmbiguity);
+  if (resolved) {
+    return matchedResolution(resolved, "family_inferred");
+  }
+  return null;
+}
+
+function resolveModelMatchInternal(
   rawModelId: string,
   models: readonly ModelRecord[],
-  now: Date = new Date(),
+  now: Date,
+  allowOrchestratorUnwrap: boolean,
 ): ModelMatchResolution {
   const trimmed = rawModelId.trim().toLowerCase();
   if (!trimmed) {
@@ -661,25 +765,15 @@ export function resolveModelMatchWithStrategy(
   const allowDisplay = rawModelId.length <= 256;
 
   // (B) G3 Orchestrator check (before stripTrailingClientTag, skipped if rawModelId.length > 256)
-  if (allowDisplay) {
-    const parenMatch = ORCHESTRATOR_PAREN_REGEX.exec(trimmed);
-    if (parenMatch) {
-      const token = parenMatch[1];
-      if (BARE_HARNESS_NAMES.has(token)) {
+  if (allowDisplay && allowOrchestratorUnwrap) {
+    const action = extractOrchestratorAction(trimmed);
+    if (action) {
+      if (action.kind === "bare") {
         recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
-      } else {
-        const resolved = resolveProviderCodename("gemini", token, models, now, recordAmbiguity);
-        if (resolved) {
-          return matchedResolution(resolved, "family_inferred");
-        }
-      }
-    } else {
-      const withoutTagForOrch = stripTrailingClientTag(trimmed);
-      const hyphenMatch = ORCHESTRATOR_HYPHEN_REGEX.exec(withoutTagForOrch);
-      if (hyphenMatch) {
+      } else if (action.kind === "hyphen") {
         const resolved = resolveProviderCodename(
           "gemini",
-          hyphenMatch[1],
+          action.token,
           models,
           now,
           recordAmbiguity,
@@ -687,8 +781,26 @@ export function resolveModelMatchWithStrategy(
         if (resolved) {
           return matchedResolution(resolved, "family_inferred");
         }
-      } else if (BARE_ORCHESTRATOR_REGEX.test(withoutTagForOrch)) {
-        recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
+      } else if (action.kind === "paren" && /^[a-z0-9._-]+$/.test(action.inner)) {
+        if (BARE_HARNESS_NAMES.has(action.inner)) {
+          recordAmbiguity(getGeminiCodenameCandidates(models, now), "gemini");
+        } else {
+          const resolved = resolveProviderCodename(
+            "gemini",
+            action.inner,
+            models,
+            now,
+            recordAmbiguity,
+          );
+          if (resolved) {
+            return matchedResolution(resolved, "family_inferred");
+          }
+        }
+      } else {
+        const unwrapped = unwrapOrchestratorTarget(action.inner, models, now, recordAmbiguity);
+        if (unwrapped) {
+          return unwrapped;
+        }
       }
     }
   }
@@ -711,11 +823,8 @@ export function resolveModelMatchWithStrategy(
     }
   }
 
-  // (D) Effort suffix strip (with Qwen -max guard) + Qwen hyphen folding
-  const effortSuffixRegex = /^qwen/i.test(normalized)
-    ? /-(?:minimal|low|medium|high|xhigh)$/
-    : /-(?:minimal|low|medium|high|xhigh|max)$/;
-  const strippedEffort = normalized.replace(effortSuffixRegex, "");
+  // (D) Effort suffix strip (with Qwen -max guard) + Qwen/Claude/Gemini-4 element folding
+  const strippedEffort = stripEffortSuffix(normalized);
   if (strippedEffort && strippedEffort !== normalized) {
     const fromEffort = findDirectOrAliasMatch(strippedEffort, models, false, recordAmbiguity);
     if (fromEffort) {
@@ -729,28 +838,18 @@ export function resolveModelMatchWithStrategy(
     ? models.filter((m) => (m.provider as string) === hintedProvider)
     : models;
   for (const baseCandidate of [normalized, strippedEffort]) {
-    const qwenFolded = foldQwenGenerationHyphen(baseCandidate);
-    if (qwenFolded && qwenFolded !== baseCandidate) {
-      const fromQwenFold = findDirectOrAliasMatch(qwenFolded, scopedModels, false, recordAmbiguity);
-      if (fromQwenFold) {
-        return matchedResolution(fromQwenFold.model, "normalized");
-      }
-    }
-    const claudeFolded = foldClaudeVersionDots(baseCandidate);
-    if (claudeFolded && claudeFolded !== baseCandidate) {
-      const fromClaudeFold = findDirectOrAliasMatch(
-        claudeFolded,
-        scopedModels,
-        false,
-        recordAmbiguity,
-      );
-      if (fromClaudeFold) {
-        return matchedResolution(fromClaudeFold.model, "normalized");
+    for (const foldFn of [foldQwenGenerationHyphen, foldClaudeVersionDots, foldGemini4Element]) {
+      const folded = foldFn(baseCandidate);
+      if (folded && folded !== baseCandidate) {
+        const fromFold = findDirectOrAliasMatch(folded, scopedModels, false, recordAmbiguity);
+        if (fromFold) {
+          return matchedResolution(fromFold.model, "normalized");
+        }
       }
     }
   }
 
-  // (E) Unified <vendor>/<codename> short-alias resolution
+  // (E) Unified <vendor>/<codename> and <family>-<codename> short-alias resolution
   const slashSegments =
     allowDisplay && /\s/.test(withoutTag)
       ? withoutTag
@@ -761,9 +860,30 @@ export function resolveModelMatchWithStrategy(
   if (slashSegments.length === 2) {
     const targetProvider = SHORT_ALIAS_PROVIDER_MAP[slashSegments[0]];
     if (targetProvider) {
+      const codenameToken = stripEffortSuffix(slashSegments[1]);
       const inferred = resolveProviderCodename(
         targetProvider,
-        slashSegments[1],
+        codenameToken,
+        models,
+        now,
+        recordAmbiguity,
+      );
+      if (inferred) {
+        return matchedResolution(inferred, "family_inferred");
+      }
+    }
+  }
+
+  for (const baseCandidate of [...new Set([strippedEffort, normalized])]) {
+    const hyphenIdx = baseCandidate.indexOf("-");
+    if (hyphenIdx <= 0) continue;
+    const familySeg = baseCandidate.slice(0, hyphenIdx);
+    const codenameSeg = baseCandidate.slice(hyphenIdx + 1);
+    const targetProvider = SHORT_ALIAS_PROVIDER_MAP[familySeg];
+    if (targetProvider) {
+      const inferred = resolveProviderCodename(
+        targetProvider,
+        codenameSeg,
         models,
         now,
         recordAmbiguity,
@@ -839,6 +959,14 @@ export function resolveModelMatchWithStrategy(
   }
 
   return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
+}
+
+export function resolveModelMatchWithStrategy(
+  rawModelId: string,
+  models: readonly ModelRecord[],
+  now: Date = new Date(),
+): ModelMatchResolution {
+  return resolveModelMatchInternal(rawModelId, models, now, true);
 }
 
 export function resolveModelMatch(

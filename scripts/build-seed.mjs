@@ -556,6 +556,91 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     }
   }
 
+  // Invariant 11 (v0.4.4 gemini-helium ranking, generationless resolution, orchestrator unwrapping, and changelog parity)
+  const geminiHelium = snapshot.models.find(
+    (m) => m.provider === "gemini" && m.canonical_id === "gemini-helium",
+  );
+  if (
+    geminiHelium?.status !== "active" ||
+    geminiHelium.context_window !== 1_048_576 ||
+    /deprecat/i.test(geminiHelium.official_url)
+  ) {
+    throw invariantError(
+      "PINNED",
+      `gemini:gemini-helium must be active with 1048576 context_window and non-deprecation official_url, got ${JSON.stringify(geminiHelium ? { status: geminiHelium.status, context_window: geminiHelium.context_window, official_url: geminiHelium.official_url } : null)}.`,
+    );
+  }
+  const geminiTopFour = listActiveModels(
+    snapshot,
+    { provider: "gemini", limit: 4 },
+    snapNow,
+  ).models.map((m) => m.canonical_id);
+  const expectedGeminiTopFour = [
+    "gemini-4-carbon",
+    "gemini-4-neon",
+    "gemini-helium",
+    "gemini-4-hydrogen",
+  ];
+  if (JSON.stringify(geminiTopFour) !== JSON.stringify(expectedGeminiTopFour)) {
+    throw invariantError(
+      "PINNED",
+      `expected top 4 Gemini models ${JSON.stringify(expectedGeminiTopFour)}, got ${JSON.stringify(geminiTopFour)}.`,
+    );
+  }
+  const heliumReleaseEvt = snapshot.events.find(
+    (e) =>
+      e.provider === "gemini" &&
+      e.category === "new_model" &&
+      e.published_at === "2026-12-18" &&
+      e.models_affected.includes("gemini-helium"),
+  );
+  if (!heliumReleaseEvt) {
+    throw invariantError(
+      "PINNED",
+      "missing 2026-12-18 Gemini new_model event for gemini-helium (anchor stripping parity).",
+    );
+  }
+  const falseCaveatEvt = snapshot.events.find(
+    (e) =>
+      e.category === "breaking_change" &&
+      /\bcan include breaking changes\b/i.test(`${e.title} ${e.agent_summary} ${e.evidence_quote}`),
+  );
+  if (falseCaveatEvt) {
+    throw invariantError(
+      "DRIFT",
+      `hypothetical SDK beta breaking-change caveat leaked as breaking_change event: '${falseCaveatEvt.id}'.`,
+    );
+  }
+  for (const [query, expectedCanon, expectedStrategy] of [
+    ["gemini-helium", "gemini-helium", "exact"],
+    ["gemini/helium", "gemini-helium", "normalized"],
+    ["gemini-4-helium", "gemini-helium", "normalized"],
+    ["Gemini Carbon High", "gemini-4-carbon", "family_inferred"],
+    ["Orchestrator Gemini Carbon High", "gemini-4-carbon", "family_inferred"],
+    ["Orchestrator Gemini Neon Medium", "gemini-4-neon", "family_inferred"],
+    ["Orchestrator Claude Opus 5.5 Medium", "claude-opus-5-5", "normalized"],
+  ]) {
+    const res = auditModelId(snapshot, query, snapNow);
+    if (res.canonical_id !== expectedCanon || res.match_strategy !== expectedStrategy) {
+      throw invariantError(
+        "PINNED",
+        `auditModelId('${query}') expected (${expectedCanon}, ${expectedStrategy}), got (${res.canonical_id}, ${res.match_strategy}).`,
+      );
+    }
+  }
+  const bareOrchRes = auditModelId(snapshot, "Orchestrator", snapNow);
+  if (
+    bareOrchRes.canonical_id !== null ||
+    bareOrchRes.match_strategy !== "ambiguous" ||
+    bareOrchRes.provider !== "gemini" ||
+    JSON.stringify(bareOrchRes.candidates) !== JSON.stringify(["gemini-4-carbon", "gemini-4-neon"])
+  ) {
+    throw invariantError(
+      "PINNED",
+      `auditModelId('Orchestrator') expected ambiguous ['gemini-4-carbon','gemini-4-neon'], got ${JSON.stringify({ canonical_id: bareOrchRes.canonical_id, match_strategy: bareOrchRes.match_strategy, provider: bareOrchRes.provider, candidates: bareOrchRes.candidates })}.`,
+    );
+  }
+
   return {
     totalModels: snapshot.models.length,
     activeCount,

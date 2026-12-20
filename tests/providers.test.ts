@@ -11,11 +11,15 @@ import { parseQwenDocs, QWEN_DEPRECIATION_MD_URL } from "../src/providers/qwen.j
 import { parseXaiDocs } from "../src/providers/xai.js";
 import { parseZaiDocs } from "../src/providers/zai.js";
 import {
+  classifyUpdateText,
   extractDatedChangelogEvents,
+  extractEditorialDeprecationDates,
   extractModelIds,
   getProviderAdapters,
   ingestFullCatalog,
+  parseFlexibleDate,
   parseHtmlTables,
+  stripMarkdownNoise,
 } from "../src/registry/providers.js";
 
 function fixture(name: string): string {
@@ -924,5 +928,105 @@ describe("Provider registry and 5 official adapters", () => {
     const malformedTables = parseHtmlTables(malformed);
     expect(Date.now() - start).toBeLessThan(1000);
     expect(malformedTables[0]?.rows[0]?.Model).toContain("< 200k gemini-2.5-pro");
+  });
+
+  it("strips Google {#MM-DD-YYYY} changelog heading anchors and ignores hypothetical SDK beta breaking-change caveats", () => {
+    expect(parseFlexibleDate("December 18, 2026 {#12-18-2026}")).toBe("2026-12-18");
+
+    const editorialDates = extractEditorialDeprecationDates(
+      [
+        "## December 15, 2026 {#12-15-2026}",
+        "",
+        "* **Gemini 4 Argon deprecation**: `gemini-4-argon` is deprecated; requests route to `gemini-4-carbon`.",
+      ].join("\n"),
+      "2026-12-20",
+    );
+    expect(editorialDates.get("gemini-4-argon")).toBe("2026-12-15");
+
+    const events = extractDatedChangelogEvents(
+      [
+        "## December 18, 2026 {#12-18-2026}",
+        "",
+        "* **Gemini Helium (`gemini-helium`) generally available (GA)**: Released `gemini-helium` succeeding `gemini-4-hydrogen`.",
+        "",
+        "## December 16, 2026 {#12-16-2026}",
+        "",
+        "* We've launched the Rust SDK in public beta. Until version 1.0, minor releases can include breaking changes.",
+        "* Beta SDK support for `gemini-helium` is available. Minor releases may introduce breaking changes.",
+        "* The new SDK and CLI versions also have breaking changes for `claude-sonnet-4-5` requests.",
+      ].join("\n"),
+      {
+        provider: "gemini",
+        sourceUrl: "https://ai.google.dev/gemini-api/docs/changelog.md.txt",
+        detectedAt: "2026-12-20T08:00:00Z",
+      },
+    );
+
+    expect(events).toHaveLength(3);
+    expect(events[0]).toMatchObject({
+      published_at: "2026-12-18",
+      category: "new_model",
+      models_affected: ["gemini-helium", "gemini-4-hydrogen"],
+    });
+    expect(events[1]).toMatchObject({
+      published_at: "2026-12-16",
+      category: "new_model",
+      severity: "info",
+      models_affected: ["gemini-helium"],
+    });
+    expect(events[2]).toMatchObject({
+      published_at: "2026-12-16",
+      category: "breaking_change",
+      severity: "critical",
+      models_affected: ["claude-sonnet-4-5"],
+    });
+
+    expect(
+      classifyUpdateText(
+        "We've launched the Rust SDK in public beta. Until version 1.0, minor releases can include breaking changes.",
+      ),
+    ).toMatchObject({ category: "new_model", severity: "info" });
+    expect(
+      classifyUpdateText("The new SDK and CLI versions also have breaking changes."),
+    ).toMatchObject({ category: "breaking_change", severity: "critical" });
+
+    const multiAnchorEvents = extractDatedChangelogEvents(
+      [
+        "## December 18, 2026 {#12-18-2026} {% id=dec-18 %}",
+        "",
+        "* **Gemini Helium (`gemini-helium`) GA**: Released `gemini-helium` today.",
+      ].join("\n"),
+      {
+        provider: "gemini",
+        sourceUrl: "https://ai.google.dev/gemini-api/docs/changelog.md.txt",
+        detectedAt: "2026-12-20T08:00:00Z",
+      },
+    );
+    expect(multiAnchorEvents).toHaveLength(1);
+    expect(multiAnchorEvents[0]?.published_at).toBe("2026-12-18");
+  });
+
+  it("parses changelog headings and brace anchors in linear time under adversarial inputs", () => {
+    const adversarialDoc = [
+      `## ${"a".repeat(50_000)}${" ".repeat(50_000)}`,
+      `## ${"{#a} ".repeat(20_000)}`,
+      `## ${"{% ".repeat(20_000)}`,
+      `### December 18, 2026 ${"{#12-18-2026}".repeat(500)}`,
+      "* **Gemini Helium (`gemini-helium`) GA**: Released `gemini-helium` today.",
+    ].join("\n");
+
+    const start = Date.now();
+    const events = extractDatedChangelogEvents(adversarialDoc, {
+      provider: "gemini",
+      sourceUrl: "https://ai.google.dev/gemini-api/docs/changelog.md.txt",
+      detectedAt: "2026-12-20T08:00:00Z",
+    });
+    const editorial = extractEditorialDeprecationDates(adversarialDoc, "2026-12-20");
+    expect(parseFlexibleDate(`December 18, 2026 ${"{% ".repeat(10_000)}`)).toBeNull();
+    expect(stripMarkdownNoise(`text ${"{#".repeat(10_000)}`)).toContain("text");
+    expect(Date.now() - start).toBeLessThan(200);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.published_at).toBe("2026-12-18");
+    expect(editorial.size).toBe(0);
   });
 });

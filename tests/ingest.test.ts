@@ -441,4 +441,67 @@ describe("HTTP fetcher, atomic cache, and catalog enrichers", () => {
     expect(rssEvents).toHaveLength(1);
     expect(rssEvents[0]?.models_affected).toEqual(["gpt-6-astra-healthcare"]);
   });
+
+  it("ingests {#MM-DD-YYYY} Google changelog entries and drops hypothetical SDK beta breaking caveats", async () => {
+    const result = await ingestFullCatalog({
+      now: () => new Date("2026-12-20T08:00:00Z"),
+      fetchImpl: async (input) => {
+        const u = new URL(String(input));
+        if (u.hostname === "models.dev") {
+          return new Response(
+            JSON.stringify({
+              google: {
+                models: {
+                  "gemini-helium": {
+                    id: "gemini-helium",
+                    limit: { context: 1_000_000, output: 65_536 },
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (u.hostname === "ai.google.dev" && u.pathname.endsWith("/changelog.md.txt")) {
+          return new Response(
+            [
+              "## December 18, 2026 {#12-18-2026}",
+              "",
+              "* **Gemini Helium (`gemini-helium`) generally available (GA)**: Released `gemini-helium` in Google AI Studio and the Gemini API.",
+            ].join("\n"),
+            { status: 200 },
+          );
+        }
+        if (
+          u.hostname === "platform.claude.com" &&
+          u.pathname.endsWith("/release-notes/overview.md")
+        ) {
+          return new Response(
+            [
+              "### December 16, 2026",
+              "",
+              "* We've launched the Rust SDK in public beta. Until version 1.0, minor releases can include breaking changes.",
+            ].join("\n"),
+            { status: 200 },
+          );
+        }
+        return new Response("", { status: 404 });
+      },
+    });
+
+    expect(
+      result.snapshot.events.some(
+        (e) =>
+          e.provider === "gemini" &&
+          e.published_at === "2026-12-18" &&
+          e.category === "new_model" &&
+          e.models_affected.includes("gemini-helium"),
+      ),
+    ).toBe(true);
+    expect(
+      result.snapshot.events.some(
+        (e) => e.provider === "claude" && e.category === "breaking_change",
+      ),
+    ).toBe(false);
+  });
 });

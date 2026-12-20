@@ -152,4 +152,70 @@ describe("Cold-start offline fallback via bundled data/seed.json", () => {
       }
     }
   });
+
+  it("enforces v0.4.4 gemini-helium ranking, generationless resolution, and orchestrator unwrapping offline", async () => {
+    const isoNow = "2026-12-20T00:00:00Z";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(isoNow));
+
+    const server = createOfflineServer(isoNow);
+    const client = new Client({ name: "cold-start-helium-test", version: "0.1.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      for (const [query, expectedCanonical, expectedStrategy] of [
+        ["gemini-helium", "gemini-helium", "exact"],
+        ["gemini/helium", "gemini-helium", "normalized"],
+        ["gemini-4-helium", "gemini-helium", "normalized"],
+        ["Gemini Carbon High", "gemini-4-carbon", "family_inferred"],
+        ["Orchestrator Gemini Carbon High", "gemini-4-carbon", "family_inferred"],
+        ["Orchestrator Gemini Neon Medium", "gemini-4-neon", "family_inferred"],
+        ["Orchestrator Claude Opus 5.5 Medium", "claude-opus-5-5", "normalized"],
+      ] as const) {
+        const res = await client.callTool({
+          name: "audit_model_id",
+          arguments: { model_id: query },
+        });
+        const payload = res.structuredContent as Record<string, unknown>;
+        expect(payload.canonical_id).toBe(expectedCanonical);
+        expect(payload.match_strategy).toBe(expectedStrategy);
+        expect(payload.source_origin).toBe("bundled_seed");
+        expect(payload.stale).toBe(true);
+      }
+
+      const bareOrchRes = await client.callTool({
+        name: "audit_model_id",
+        arguments: { model_id: "Orchestrator" },
+      });
+      const bareOrchPayload = bareOrchRes.structuredContent as {
+        canonical_id: string | null;
+        match_strategy: string;
+        provider: string | null;
+        candidates: string[];
+      };
+      expect(bareOrchPayload.canonical_id).toBeNull();
+      expect(bareOrchPayload.match_strategy).toBe("ambiguous");
+      expect(bareOrchPayload.provider).toBe("gemini");
+      expect(bareOrchPayload.candidates).toEqual(["gemini-4-carbon", "gemini-4-neon"]);
+
+      const topGeminiRes = await client.callTool({
+        name: "list_active_models",
+        arguments: { provider: "gemini", limit: 4 },
+      });
+      const topGeminiPayload = topGeminiRes.structuredContent as {
+        models: Array<{ canonical_id: string }>;
+      };
+      expect(topGeminiPayload.models.map((m) => m.canonical_id)).toEqual([
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-helium",
+        "gemini-4-hydrogen",
+      ]);
+    } finally {
+      await client.close();
+      await server.close();
+      vi.useRealTimers();
+    }
+  });
 });
