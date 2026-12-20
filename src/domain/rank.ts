@@ -28,6 +28,7 @@ export const MODIFIER_TOKENS = new Set([
   "air",
   "airx",
   "beta",
+  "eap",
   "reasoning",
   "instruct",
   "omni",
@@ -35,7 +36,7 @@ export const MODIFIER_TOKENS = new Set([
 ]);
 
 export const FLAGSHIP_MODEL_REGEX =
-  /^(?:gemini-\d|claude-(?:opus|sonnet|haiku|fable|mythos)|gpt-\d|o[134]|codex-|chatgpt-|deepseek-(?:v\d|r\d|flash)|kimi-k\d|grok-\d|glm-\d|qwen(?:\d|-(?:max|plus|flash|turbo|coder))|qwq-)/i;
+  /^(?:gemini-(?:\d|(?:carbon|neon|argon|helium|hydrogen)(?:-|$))|claude-(?:opus|sonnet|haiku|fable|mythos)|gpt-\d|o[134]|codex-|chatgpt-|deepseek-(?:v\d|r\d|flash)|kimi-k\d|grok-\d|glm-\d|qwen(?:\d|-(?:max|plus|flash|turbo|coder))|qwq-)/i;
 
 const VARIANT_TOKENS = new Set([
   "preview",
@@ -48,9 +49,13 @@ const VARIANT_TOKENS = new Set([
   "law",
   "search",
   "beta",
+  "eap",
   "latest",
   "legal",
 ]);
+
+const GEMINI_FLAGSHIP_ELEMENTS = new Set(["carbon", "neon", "argon"]);
+const GEMINI_BUILDER_ELEMENTS = new Set(["helium", "hydrogen"]);
 
 const AUXILIARY_TOKENS = new Set([
   "embedding",
@@ -166,6 +171,14 @@ export function parseModelShape(canonicalId: string): ModelShape {
 
   const coreSet = new Set(core);
 
+  if (
+    core[0] === "gemini" &&
+    generation.length === 0 &&
+    core.some((seg) => GEMINI_FLAGSHIP_ELEMENTS.has(seg) || GEMINI_BUILDER_ELEMENTS.has(seg))
+  ) {
+    generation.push(4);
+  }
+
   let tierRank = 1;
   if (core[0] === "claude") {
     if (coreSet.has("fable") || coreSet.has("mythos") || coreSet.has("opus")) {
@@ -195,9 +208,17 @@ export function parseModelShape(canonicalId: string): ModelShape {
     tierRank = 3;
   } else if (coreSet.has("flash") || coreSet.has("flashx") || coreSet.has("turbo")) {
     tierRank = 2;
-  } else if (coreSet.has("pro") || coreSet.has("max") || coreSet.has("ultra")) {
+  } else if (
+    coreSet.has("pro") ||
+    coreSet.has("max") ||
+    coreSet.has("ultra") ||
+    (core[0] === "gemini" && core.some((seg) => GEMINI_FLAGSHIP_ELEMENTS.has(seg)))
+  ) {
     tierRank = 0;
-  } else if (coreSet.has("plus")) {
+  } else if (
+    coreSet.has("plus") ||
+    (core[0] === "gemini" && core.some((seg) => GEMINI_BUILDER_ELEMENTS.has(seg)))
+  ) {
     tierRank = 1;
   }
 

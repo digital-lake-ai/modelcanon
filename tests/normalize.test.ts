@@ -339,6 +339,8 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
     const g5Catalog: ModelRecord[] = [
       ...CATALOG,
       makeModel("gemini-4-carbon", "gemini"),
+      makeModel("gemini-helium", "gemini"),
+      makeModel("gemini-4-hydrogen", "gemini"),
       makeModel("gemini-3.8-flash-tts", "gemini"),
     ];
 
@@ -531,5 +533,100 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
       model: { canonical_id: "deepseek-flash", provider: "deepseek", status: "active" },
       strategy: "normalized",
     });
+  });
+
+  it("resolves generationless Gemini element names, folds gemini-4-helium, and unwraps multi-word orchestrator labels", () => {
+    const geminiElemCatalog: ModelRecord[] = [
+      ...CATALOG,
+      makeModel("gemini-4-carbon", "gemini"),
+      makeModel("gemini-helium", "gemini"),
+      makeModel("gemini-4-hydrogen", "gemini"),
+    ];
+
+    expect(
+      resolveModelMatchWithStrategy("Gemini Carbon High", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-4-carbon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(resolveModelMatchWithStrategy("gemini-carbon", geminiElemCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-4-carbon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(resolveModelMatchWithStrategy("gemini/carbon", geminiElemCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-4-carbon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+
+    expect(resolveModelMatchWithStrategy("gemini-helium", geminiElemCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-helium", provider: "gemini" },
+      strategy: "exact",
+    });
+    expect(resolveModelMatchWithStrategy("gemini/helium", geminiElemCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-helium", provider: "gemini" },
+      strategy: "normalized",
+    });
+    expect(
+      resolveModelMatchWithStrategy("Gemini Helium High", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-helium", provider: "gemini" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("gemini-4-helium", geminiElemCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-helium", provider: "gemini" },
+      strategy: "normalized",
+    });
+    expect(
+      resolveModelMatchWithStrategy("Gemini 4 Helium High", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-helium", provider: "gemini" },
+      strategy: "normalized",
+    });
+    expect(
+      resolveModelMatchWithStrategy("google/gemini-4-helium", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-helium", provider: "gemini" },
+      strategy: "normalized",
+    });
+    expect(resolveModelMatchWithStrategy("gemini/hydrogen", geminiElemCatalog, NOW)).toMatchObject({
+      model: { canonical_id: "gemini-4-hydrogen", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(resolveModelMatchWithStrategy("gemini/eap", geminiElemCatalog, NOW)).toEqual({
+      model: null,
+      strategy: "none",
+      candidates: [],
+      ambiguousProvider: null,
+    });
+
+    expect(
+      resolveModelMatchWithStrategy("Orchestrator Gemini Carbon High", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-4-carbon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(
+      resolveModelMatchWithStrategy("Orchestrator Gemini Neon Medium", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-4-neon", provider: "gemini" },
+      strategy: "family_inferred",
+    });
+    expect(
+      resolveModelMatchWithStrategy("Orchestrator Claude Opus 5.5 Medium", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "claude-opus-5-5", provider: "claude" },
+      strategy: "normalized",
+    });
+    expect(
+      resolveModelMatchWithStrategy("Orchestrator Gemini Helium", geminiElemCatalog, NOW),
+    ).toMatchObject({
+      model: { canonical_id: "gemini-helium", provider: "gemini" },
+      strategy: "normalized",
+    });
+
+    const bareOrch = resolveModelMatchWithStrategy("Orchestrator", geminiElemCatalog, NOW);
+    expect(bareOrch.strategy).toBe("ambiguous");
+    expect(bareOrch.ambiguousProvider).toBe("gemini");
+    expect(bareOrch.candidates).toEqual(["gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"]);
   });
 });

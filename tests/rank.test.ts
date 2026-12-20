@@ -215,4 +215,49 @@ describe("Generational and base-model listing ranker", () => {
       "glm-5.3-flashx-legal",
     ]);
   });
+
+  it("treats eap as a modifier/variant and ranks tier-0 Gemini element flagships ahead of tier-1 builders", () => {
+    expect(MODIFIER_TOKENS.has("eap")).toBe(true);
+    expect(parseModelShape("gemini-helium")).toMatchObject({
+      lineageSegments: ["gemini", "helium"],
+      generation: [4],
+      tierRank: 1,
+      variantRank: 0,
+      isSnapshot: false,
+      isAuxiliary: false,
+    });
+    expect(parseModelShape("gemini-helium-eap")).toMatchObject({
+      generation: [4],
+      tierRank: 1,
+      variantRank: 1,
+    });
+    expect(parseModelShape("gemini-4-carbon").tierRank).toBe(0);
+    expect(parseModelShape("gemini-4-neon").tierRank).toBe(0);
+    expect(parseModelShape("gemini-4-argon").tierRank).toBe(0);
+    expect(parseModelShape("gemini-4-hydrogen").tierRank).toBe(1);
+
+    const geminiSorted = [
+      "gemini-3.1-pro-preview",
+      "gemini-helium-eap",
+      "gemini-3.8-flash",
+      "gemini-4-hydrogen",
+      "gemini-helium",
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-argon",
+    ]
+      .map((id) => ({ model: makeModel(id, "gemini"), effectiveStatus: "active" as const }))
+      .sort(compareModelsForListing)
+      .map((e) => e.model.canonical_id);
+    expect(geminiSorted).toEqual([
+      "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-neon",
+      "gemini-helium",
+      "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+      "gemini-helium-eap",
+      "gemini-3.1-pro-preview",
+    ]);
+  });
 });
