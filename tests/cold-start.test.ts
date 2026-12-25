@@ -52,7 +52,7 @@ describe("Cold-start offline fallback via bundled data/seed.json", () => {
       const sonnetPayload = sonnetRes.structuredContent as Record<string, unknown>;
       expect(sonnetPayload.status).toBe("retired");
       expect(sonnetPayload.shutdown_date).toBe("2026-11-30");
-      expect(sonnetPayload.replacement_id).toBe("claude-sonnet-5-5");
+      expect(sonnetPayload.replacement_id).toBe("claude-sonnet-5-6");
 
       const opusDepRes = await client.callTool({
         name: "audit_model_id",
@@ -61,7 +61,7 @@ describe("Cold-start offline fallback via bundled data/seed.json", () => {
       const opusDepPayload = opusDepRes.structuredContent as Record<string, unknown>;
       expect(opusDepPayload.status).toBe("deprecated");
       expect(opusDepPayload.shutdown_date).toBe("2027-01-22");
-      expect(opusDepPayload.replacement_id).toBe("claude-opus-5-5");
+      expect(opusDepPayload.replacement_id).toBe("claude-opus-5-6");
     } finally {
       await client.close();
       await server.close();
