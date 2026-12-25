@@ -141,10 +141,10 @@ Example `audit_model_id({ "model_id": "claude-sonnet-4-5" })`:
   "status": "retired",
   "match_strategy": "exact",
   "candidates": [],
-  "days_until_shutdown": -2,
+  "days_until_shutdown": -25,
   "deprecation_date": "2026-09-30",
   "shutdown_date": "2026-11-30",
-  "replacement_id": "claude-sonnet-5-5",
+  "replacement_id": "claude-sonnet-5-6",
   "context_window": 200000,
   "max_output_tokens": 64000,
   "supports_temperature": true,
@@ -152,7 +152,7 @@ Example `audit_model_id({ "model_id": "claude-sonnet-4-5" })`:
   "official_url": "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
   "source_origin": "bundled_seed",
   "stale": true,
-  "last_verified_at": "2026-12-02T00:00:00.000Z"
+  "last_verified_at": "2026-12-25T00:00:00.000Z"
 }
 ```
 
@@ -163,7 +163,7 @@ Example `audit_model_id({ "model_id": "claude-sonnet-4-5" })`:
 ```bash
 npx @digital-lake/modelcanon                                 # Start stdio MCP server (default)
 npx @digital-lake/modelcanon --http --port 3000              # Start stateless Streamable HTTP MCP server on 127.0.0.1:3000
-npx @digital-lake/modelcanon audit gpt-4.1 --json            # Audit a single model ID
+npx @digital-lake/modelcanon audit gpt-6.3-astra --json      # Audit a single model ID (or short ID like openai/6.3-astra)
 npx @digital-lake/modelcanon sync --json                     # Refresh local JSON cache
 ```
 
@@ -196,13 +196,13 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 ## Frequently Asked Questions
 
 **How can my coding agent check if a Gemini, Claude, or OpenAI model ID is deprecated?**
-Install ModelCanon in your MCP client (`npx -y @digital-lake/modelcanon` or `uvx modelcanon-mcp`) and invoke `audit_model_id` with any dated or undated model ID (e.g., `claude-sonnet-4-5`, `gemini-2.5-pro`, `gpt-4.1`).
+Install ModelCanon in your MCP client (`npx -y @digital-lake/modelcanon` or `uvx modelcanon-mcp`) and invoke `audit_model_id` with any canonical, dated, undated, or vendor-prefixed model ID (e.g., `claude-sonnet-4-5`, `gemini-4-argon`, `gpt-4.1`, `anthropic/opus-5.6-high`, `openai/6.3-astra`, `google/4-carbon`).
 
 **Does ModelCanon require provider API keys?**
 No. All eight official provider adapters, `models.dev`, and LiteLLM operate without API keys. Setting `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, or `XAI_API_KEY` only enables optional live `GET /models` cross-checks.
 
 **What happens if a model ID is unknown?**
-ModelCanon returns `status: "unknown"` rather than guessing `"active"`. For partial, ambiguous, or vendor-only queries (such as `"google/gemini (antigravity)"`, `"Gemini 3.8 (antigravity)"`, or `"Claude"`), it returns `match_strategy: "ambiguous"` with up to 5 ranked `candidates`. For unrecognized IDs or bare multi-provider harnesses (such as `"Cursor"`, `"Antigravity"`, or `"Claude Code"`), it returns `match_strategy: "none"` with `candidates: []`.
+ModelCanon returns `status: "unknown"` rather than guessing `"active"`. For partial, ambiguous, or vendor-only queries (such as `"google/gemini (antigravity)"`, `"Gemini 3.8 (antigravity)"`, or `"Claude"`), it returns `match_strategy: "ambiguous"` with up to 5 ranked `candidates`. For unrecognized IDs, local-runtime or quantized IDs (such as `"ollama/qwen2.5-coder:1.5b"` or `"nomic-embed-text:latest"`), or bare multi-provider harnesses (such as `"Cursor"`, `"Antigravity"`, or `"Claude Code"`), it returns `match_strategy: "none"` with `candidates: []`.
 
 **Does it work on Windows, macOS, Linux, and read-only Docker containers?**
 Yes. Every commit is tested on `ubuntu-latest`, `macos-latest`, and `windows-latest`, ships a verified `data/seed.json` snapshot, and falls back automatically to in-memory cache when disk writes are blocked.

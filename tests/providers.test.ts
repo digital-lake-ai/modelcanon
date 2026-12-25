@@ -1029,4 +1029,66 @@ describe("Provider registry and 5 official adapters", () => {
     expect(events[0]?.published_at).toBe("2026-12-18");
     expect(editorial.size).toBe(0);
   });
+
+  it("parses h4 dated OpenAI changelog headings across h3 year sections without leaking #### prefixes", () => {
+    const h4Changelog = [
+      "## What's new",
+      "### GPT-6.3 Astra",
+      "",
+      "## Changelog",
+      "",
+      "### December, 2026",
+      "",
+      "#### Dec 21",
+      "",
+      "Feature · Model: gpt-6.2-cyber · API: v1/responses",
+      "",
+      "Organizations approved for [GPT-6.2 Cyber](https://developers.openai.com/api/docs/models/gpt-6.2-cyber) can use the Responses API.",
+      "",
+      "#### Dec 18",
+      "",
+      "Feature · Model: gpt-live-1.2 · API: v1/live/sessions",
+      "",
+      "GPT-Live-1.2 accepts live video input during a voice conversation.",
+      "",
+      "### November, 2025",
+      "",
+      "#### Nov 24",
+      "",
+      "Update · Model: gpt-4o · `gpt-4o` is deprecated; route to `gpt-6.3-astra`.",
+    ].join("\n");
+
+    const h4Events = extractDatedChangelogEvents(h4Changelog, {
+      provider: "openai",
+      sourceUrl: "https://developers.openai.com/api/docs/changelog.md",
+      detectedAt: "2026-12-25T08:00:00Z",
+    });
+    expect(h4Events).toHaveLength(3);
+    expect(h4Events[0]).toMatchObject({
+      published_at: "2026-12-21",
+      category: "new_model",
+      models_affected: ["gpt-6.2-cyber"],
+    });
+    expect(h4Events[1]).toMatchObject({
+      published_at: "2026-12-18",
+      category: "new_model",
+      models_affected: ["gpt-live-1.2"],
+    });
+    expect(h4Events[2]).toMatchObject({
+      published_at: "2025-11-24",
+      category: "deprecation",
+      models_affected: ["gpt-4o"],
+    });
+    for (const evt of h4Events) {
+      expect(evt.title.startsWith("#")).toBe(false);
+      expect(evt.agent_summary.startsWith("#")).toBe(false);
+    }
+
+    expect(stripMarkdownNoise("#### Subheading note for `gpt-6.3-astra`")).toBe(
+      "Subheading note for gpt-6.3-astra",
+    );
+
+    const h4Editorial = extractEditorialDeprecationDates(h4Changelog, "2026-12-25");
+    expect(h4Editorial.get("gpt-4o")).toBe("2025-11-24");
+  });
 });
