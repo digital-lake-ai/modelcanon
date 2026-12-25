@@ -1,6 +1,6 @@
 # Multi-Agent Governance — ModelCanon (LogNexus)
 
-* **Core Engine:** `@digital-lake/lognexus` (`1.8.0`)
+* **Core Engine:** `@digital-lake/lognexus` (`1.8.2`)
 
 ## 1. Canonical Invariants
 1. **Protect `main`:** Never commit or push directly to `main` after the initial commit. Always work on `issue/<id>-<slug>`, `security/<id>-<slug>`, or `t3/<slug>` branches.
