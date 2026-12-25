@@ -666,4 +666,198 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
     }
     expect(Date.now() - start).toBeLessThan(200);
   });
+
+  describe("vendor-prefix short ID equivalence matrix", () => {
+    const MATRIX_CATALOG: ModelRecord[] = [
+      makeModel("gpt-6.3-astra", "openai"),
+      makeModel("gpt-5.4-mini", "openai"),
+      makeModel("text-embedding-3-small", "openai"),
+      makeModel("claude-opus-5-5", "claude"),
+      makeModel("claude-sonnet-5-5", "claude"),
+      makeModel("gemini-4-carbon", "gemini"),
+      makeModel("gemini-helium", "gemini"),
+      makeModel("gemini-3.8-flash", "gemini"),
+      makeModel("gemma-4-31b-it", "gemini"),
+      makeModel("lyria-4", "gemini"),
+      makeModel("grok-4.7", "xai"),
+      makeModel("glm-5.4", "zai"),
+      makeModel("kimi-k3.1-pro", "kimi"),
+      makeModel("qwen4-max", "qwen"),
+      makeModel("qwen3.8-max", "qwen"),
+      makeModel("deepseek-v4-pro", "deepseek"),
+      makeModel("deepseek-r1", "deepseek"),
+    ];
+
+    it.each<[string, string, ProviderId, "exact" | "normalized" | "family_inferred"]>([
+      // OpenAI: openai/ -> gpt-
+      ["gpt-6.3-astra", "gpt-6.3-astra", "openai", "exact"],
+      ["openai/gpt-6.3-astra", "gpt-6.3-astra", "openai", "normalized"],
+      ["openai/6.3-astra", "gpt-6.3-astra", "openai", "normalized"],
+      ["openai/6.3-astra-high", "gpt-6.3-astra", "openai", "normalized"],
+      ["openai/6.3-astra-xhigh (antigravity)", "gpt-6.3-astra", "openai", "normalized"],
+      ["openai / 6.3 Astra High (Cursor)", "gpt-6.3-astra", "openai", "normalized"],
+      ["openrouter/openai/6.3-astra", "gpt-6.3-astra", "openai", "normalized"],
+      ["openai/astra", "gpt-6.3-astra", "openai", "family_inferred"],
+      ["openai/5.4-mini", "gpt-5.4-mini", "openai", "normalized"],
+      ["openai/text-embedding-3-small (cursor)", "text-embedding-3-small", "openai", "normalized"],
+
+      // Anthropic: anthropic/ -> claude-
+      ["claude-opus-5-5", "claude-opus-5-5", "claude", "exact"],
+      ["anthropic/claude-opus-5-5", "claude-opus-5-5", "claude", "normalized"],
+      ["anthropic/opus-5-5", "claude-opus-5-5", "claude", "normalized"],
+      ["anthropic/opus-5.5-high", "claude-opus-5-5", "claude", "normalized"],
+      ["anthropic/opus-5.5-max (claude-code)", "claude-opus-5-5", "claude", "normalized"],
+      ["anthropic/claude-opus-5.5-high (antigravity)", "claude-opus-5-5", "claude", "normalized"],
+      ["anthropic/sonnet-5.5-medium (cursor)", "claude-sonnet-5-5", "claude", "normalized"],
+      ["anthropic/opus", "claude-opus-5-5", "claude", "family_inferred"],
+
+      // Google: google/ -> gemini-
+      ["gemini-4-carbon", "gemini-4-carbon", "gemini", "exact"],
+      ["google/gemini-4-carbon", "gemini-4-carbon", "gemini", "normalized"],
+      ["google/4-carbon", "gemini-4-carbon", "gemini", "normalized"],
+      ["google/4-carbon-high (antigravity)", "gemini-4-carbon", "gemini", "normalized"],
+      ["google/carbon", "gemini-4-carbon", "gemini", "family_inferred"],
+      ["gemini-helium", "gemini-helium", "gemini", "exact"],
+      ["google/gemini-helium", "gemini-helium", "gemini", "normalized"],
+      ["google/4-helium", "gemini-helium", "gemini", "normalized"],
+      ["google/4-helium-high (antigravity)", "gemini-helium", "gemini", "normalized"],
+      ["google/helium", "gemini-helium", "gemini", "normalized"],
+      ["google/3.8-flash-high (antigravity)", "gemini-3.8-flash", "gemini", "normalized"],
+      ["google/gemma-4-31b-it (cursor)", "gemma-4-31b-it", "gemini", "normalized"],
+      ["google/lyria-4 (cursor)", "lyria-4", "gemini", "normalized"],
+
+      // xAI: xai/, x-ai/ -> grok-
+      ["grok-4.7", "grok-4.7", "xai", "exact"],
+      ["xai/grok-4.7", "grok-4.7", "xai", "normalized"],
+      ["xai/4.7", "grok-4.7", "xai", "normalized"],
+      ["xai/4.7-high (cursor)", "grok-4.7", "xai", "normalized"],
+      ["x-ai/4.7-medium (antigravity)", "grok-4.7", "xai", "normalized"],
+
+      // Z.ai: zai/, z-ai/, zhipu/ -> glm-
+      ["glm-5.4", "glm-5.4", "zai", "exact"],
+      ["zai/glm-5.4", "glm-5.4", "zai", "normalized"],
+      ["zai/5.4", "glm-5.4", "zai", "normalized"],
+      ["z-ai/5.4-high (cursor)", "glm-5.4", "zai", "normalized"],
+      ["zhipu/5.4", "glm-5.4", "zai", "normalized"],
+
+      // Moonshot: moonshot/, moonshotai/ -> kimi-
+      ["kimi-k3.1-pro", "kimi-k3.1-pro", "kimi", "exact"],
+      ["moonshot/kimi-k3.1-pro", "kimi-k3.1-pro", "kimi", "normalized"],
+      ["moonshot/k3.1-pro", "kimi-k3.1-pro", "kimi", "normalized"],
+      ["moonshot/k3.1-pro-high (cursor)", "kimi-k3.1-pro", "kimi", "normalized"],
+      ["moonshotai/k3.1-pro", "kimi-k3.1-pro", "kimi", "normalized"],
+
+      // Alibaba / DashScope: alibaba/, dashscope/ -> qwen-
+      ["qwen4-max", "qwen4-max", "qwen", "exact"],
+      ["alibaba/qwen4-max", "qwen4-max", "qwen", "normalized"],
+      ["alibaba/4-max", "qwen4-max", "qwen", "normalized"],
+      ["alibaba/4-max-high (cursor)", "qwen4-max", "qwen", "normalized"],
+      ["dashscope/4-max", "qwen4-max", "qwen", "normalized"],
+      ["dashscope/3.8-max-low (antigravity)", "qwen3.8-max", "qwen", "normalized"],
+
+      // DeepSeek: deepseek/ -> deepseek-
+      ["deepseek-v4-pro", "deepseek-v4-pro", "deepseek", "exact"],
+      ["deepseek/v4-pro", "deepseek-v4-pro", "deepseek", "normalized"],
+      ["deepseek/v4-pro-high (cursor)", "deepseek-v4-pro", "deepseek", "normalized"],
+      ["deepseek/r1", "deepseek-r1", "deepseek", "normalized"],
+    ])(
+      "resolves %s -> %s (%s, %s)",
+      (query, expectedCanonicalId, expectedProvider, expectedStrategy) => {
+        expect(resolveModelMatchWithStrategy(query, MATRIX_CATALOG, NOW)).toMatchObject({
+          model: { canonical_id: expectedCanonicalId, provider: expectedProvider },
+          strategy: expectedStrategy,
+          candidates: [],
+          ambiguousProvider: null,
+        });
+      },
+    );
+
+    it("preserves ambiguous vendor/generation queries and Qwen -max guard under vendor prefixes", () => {
+      expect(
+        resolveModelMatchWithStrategy("google/gemini (antigravity)", MATRIX_CATALOG, NOW),
+      ).toMatchObject({
+        model: null,
+        strategy: "ambiguous",
+        ambiguousProvider: "gemini",
+      });
+
+      expect(resolveModelMatchWithStrategy("anthropic/5.5", MATRIX_CATALOG, NOW)).toEqual({
+        model: null,
+        strategy: "ambiguous",
+        candidates: ["claude-opus-5-5", "claude-sonnet-5-5"],
+        ambiguousProvider: "claude",
+      });
+
+      expect(resolveModelMatchWithStrategy("alibaba/3.9-max", MATRIX_CATALOG, NOW)).toEqual({
+        model: null,
+        strategy: "none",
+        candidates: [],
+        ambiguousProvider: null,
+      });
+
+      expect(resolveModelMatchWithStrategy("anthropic/max", MATRIX_CATALOG, NOW)).toEqual({
+        model: null,
+        strategy: "none",
+        candidates: [],
+        ambiguousProvider: null,
+      });
+    });
+
+    it.each([
+      "ollama/qwen2.5-coder:1.5b",
+      "ollama/deepseek-r1",
+      "ollama/gemini",
+      "ollama/llama3.3:latest",
+      "ollama/deepseek-r1 (antigravity)",
+      "ollama:deepseek-r1",
+      "lmstudio/qwen2.5-7b-instruct",
+      "lmstudio/gemma-4-31b-it",
+      "lmstudio / gemma-4-31b-it (cursor)",
+      "vllm/qwen4-max",
+      "vllm/deepseek-v4-pro",
+      "llamacpp/deepseek-r1",
+      "localai/gpt-6.3-astra",
+      "openrouter/ollama/deepseek-r1",
+      "Orchestrator (ollama/deepseek-r1)",
+      "qwen2.5-coder:1.5b",
+      "qwen2.5-coder:1.5b (ollama)",
+      "nomic-embed-text:latest",
+      "deepseek-r1:70b",
+      "deepseek-r1:8b-llama-distill-q4_k_m",
+      "gemma-4:26b-a4b-it",
+      "qwen4-max:q4_k_m",
+      "qwen4-max:latest",
+      "gpt-6.3-astra:fp16",
+      "llama3.3:70b-instruct-q4_K_M",
+      "phi4:14b-q8_0",
+      "mistral:7b-instruct-iq4_xs",
+      "qwen3:4bit",
+    ])("guards local runtime and colon-tagged ID %s as none", (localQuery) => {
+      expect(resolveModelMatchWithStrategy(localQuery, MATRIX_CATALOG, NOW)).toEqual({
+        model: null,
+        strategy: "none",
+        candidates: [],
+        ambiguousProvider: null,
+      });
+    });
+
+    it("guards adversarial local-runtime and colon-tag strings in linear time", () => {
+      const adversarialInputs = [
+        `ollama/${" ".repeat(50_000)}`,
+        `qwen2.5-coder:${"a-".repeat(25_000)}1.5b`,
+        `model:${"x_".repeat(25_000)}z`,
+        `${":".repeat(50_000)}`,
+      ];
+      const start = Date.now();
+      for (const input of adversarialInputs) {
+        expect(resolveModelMatchWithStrategy(input, MATRIX_CATALOG, NOW)).toEqual({
+          model: null,
+          strategy: "none",
+          candidates: [],
+          ambiguousProvider: null,
+        });
+      }
+      expect(Date.now() - start).toBeLessThan(200);
+    });
+  });
 });

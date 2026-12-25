@@ -155,18 +155,82 @@ const GEMINI_4_ELEMENT_REGEX = /^gemini-4-(carbon|neon|argon|helium|hydrogen)(?=
 const MODEL_FAMILY_PREFIX_REGEX =
   /^(?:gemini-|gemma-|genie-|claude-|gpt-|chatgpt-|codex-|o1|o3|o4|deepseek-|kimi-|moonshot-|grok-|glm-|qwen(?:\d|-)|qwq-)/;
 
-const KNOWN_FAMILY_SEGMENT = new Set([
-  "gemini",
-  "claude",
-  "gpt",
-  "deepseek",
-  "kimi",
-  "moonshot",
-  "grok",
-  "glm",
-  "qwen",
-  "qwq",
-]);
+const SEGMENT_TO_FAMILY_STEM: Record<string, string> = {
+  // Canonical family stems
+  gemini: "gemini",
+  claude: "claude",
+  gpt: "gpt",
+  deepseek: "deepseek",
+  kimi: "kimi",
+  grok: "grok",
+  glm: "glm",
+  qwen: "qwen",
+  qwq: "qwq",
+  // Vendor prefixes -> canonical family stems
+  google: "gemini",
+  anthropic: "claude",
+  openai: "gpt",
+  xai: "grok",
+  "x-ai": "grok",
+  zai: "glm",
+  "z-ai": "glm",
+  zhipu: "glm",
+  "zhipu-ai": "glm",
+  zhipuai: "glm",
+  moonshot: "kimi",
+  moonshotai: "kimi",
+  "moonshot-ai": "kimi",
+  alibaba: "qwen",
+  "alibaba-cloud": "qwen",
+  dashscope: "qwen",
+};
+
+const LOCAL_RUNTIME_NAMES = new Set(["ollama", "lmstudio", "vllm", "llamacpp", "localai"]);
+
+const COLON_SIZE_TOKEN_REGEX = /^(?:e?\d+(?:\.\d+)?[bmkt]|\d+bit)$/;
+const COLON_QUANT_TOKEN_REGEX =
+  /^(?:latest|gguf|awq|gptq|exl2|mlx|qat|nf4|fp4|fp8|fp16|fp32|bf16|int4|int8|f16|f32|i?q\d[a-z0-9_]*)$/;
+
+function isColonTagSuffix(tagRaw: string): boolean {
+  const tag = tagRaw.trim();
+  if (!tag) return false;
+  for (const part of tag.split("-")) {
+    if (!part) continue;
+    if (COLON_SIZE_TOKEN_REGEX.test(part) || COLON_QUANT_TOKEN_REGEX.test(part)) {
+      return true;
+    }
+    for (const sub of part.split("_")) {
+      if (sub && (COLON_SIZE_TOKEN_REGEX.test(sub) || COLON_QUANT_TOKEN_REGEX.test(sub))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isLocalRuntimeOrColonTag(withoutTagLower: string): boolean {
+  const slashParts = withoutTagLower.split("/");
+  if (slashParts.length >= 2) {
+    for (let i = 0; i < slashParts.length - 1; i += 1) {
+      if (LOCAL_RUNTIME_NAMES.has(slashParts[i].trim())) {
+        return true;
+      }
+    }
+  }
+
+  const colonIdx = withoutTagLower.lastIndexOf(":");
+  if (colonIdx > 0) {
+    const prefix = withoutTagLower.slice(0, colonIdx).trim();
+    if (LOCAL_RUNTIME_NAMES.has(prefix)) {
+      return true;
+    }
+    if (isColonTagSuffix(withoutTagLower.slice(colonIdx + 1))) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export function stripVendorPrefix(rawId: string): string {
   const lower = rawId.trim().toLowerCase();
@@ -467,8 +531,12 @@ function normalizeSegmentsWithHarnessRules(
     if (MODEL_FAMILY_PREFIX_REGEX.test(last)) {
       return last;
     }
-    if (KNOWN_FAMILY_SEGMENT.has(prev)) {
-      return `${prev}-${last}`;
+    const familyStem = SEGMENT_TO_FAMILY_STEM[prev];
+    if (familyStem) {
+      if (last === familyStem || last in SEGMENT_TO_FAMILY_STEM) {
+        return last;
+      }
+      return `${familyStem}-${last}`;
     }
     return stripVendorPrefix(last);
   }
@@ -805,17 +873,28 @@ function resolveModelMatchInternal(
     }
   }
 
-  // (C) stripTrailingClientTag + Bare Harness Guard + Billing Plan Guard + G2 Display Space Collapse
+  // (C) stripTrailingClientTag + Bare Harness / Billing Plan / Local Runtime Guards + G2 Display Space Collapse
   const withoutTag = stripTrailingClientTag(trimmed);
   const withoutTagSingleSpaced = allowDisplay ? withoutTag.replace(/\s+/g, " ") : withoutTag;
   if (
     BARE_HARNESS_NAMES.has(withoutTagSingleSpaced) ||
-    BILLING_PLAN_LABELS.has(withoutTagSingleSpaced)
+    BILLING_PLAN_LABELS.has(withoutTagSingleSpaced) ||
+    isLocalRuntimeOrColonTag(withoutTag)
   ) {
     return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
   }
 
+  if (withoutTag !== trimmed) {
+    const fromWithoutTag = findDirectOrAliasMatch(withoutTag, models, false, recordAmbiguity);
+    if (fromWithoutTag) {
+      return matchedResolution(fromWithoutTag.model, "normalized");
+    }
+  }
+
   const normalized = normalizeHarnessNotation(trimmed, allowDisplay);
+  if (BILLING_PLAN_LABELS.has(normalized)) {
+    return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
+  }
   if (normalized && normalized !== trimmed) {
     const fromNormalized = findDirectOrAliasMatch(normalized, models, false, recordAmbiguity);
     if (fromNormalized) {
