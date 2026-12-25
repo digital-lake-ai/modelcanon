@@ -3,7 +3,7 @@
 Read [AGENTS.md](./AGENTS.md). **Never select `Argon` (`Ctrl+3` / `Ctrl+7`).**
 Never include IDE/tooling brand names or internal `rev. 0.xx` tags in commit subjects, Issue titles, or PR titles.
 
-## Role A: Builder Thread (`Hydrogen` `Ctrl+4` or `Flash 3.8` `Ctrl+8` in `New worktree`)
+## Role A: Builder Thread (`Hydrogen` / `Helium` `Ctrl+4` or `Flash 3.8` `Ctrl+8` in `New worktree`)
 1. On `execute` or `fix`, run `node .lognexus/bridge/cli.cjs scope list --json`, `node .lognexus/bridge/cli.cjs scope show --scope <scopeKey> --json`, and `node .lognexus/bridge/cli.cjs task list --scope <scopeKey> --json` (never read raw `.git/lognexus`), run `git checkout <branch>`, and verify `node .lognexus/bridge/cli.cjs status`. During `fix`, inspect `node .lognexus/bridge/cli.cjs review show --scope <scopeKey> --markdown` or `.handoff/REVIEW.<scopeKey>.md`.
 2. Edit only `allowedFiles` (`<= 6` files and `<= 1200` LOC per subtask). Never modify `SYSTEM_PROTECTED_PATTERNS`.
 3. Run `npm run version:check && npm run lint && npm run build && npm run seed:check && npm test`, commit with `node .lognexus/bridge/cli.cjs commit ... --stage-allowed --finish-task` (inherits `Planned-by` from `task`/`scope`), publish `node .lognexus/bridge/cli.cjs handoff --focus '...'`, run `node .lognexus/bridge/cli.cjs audit --base main`, push branch + `refs/notes/lognexus`, and open or update the PR (`gh pr create`).
