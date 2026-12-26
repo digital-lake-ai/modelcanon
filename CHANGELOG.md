@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5] - 2026-12-25
+
+### Added
+- **Vendor-Prefix Short ID Resolution & Local-Runtime Guard (`T2`):** Expanded vendor slash prefixes (`openai/`, `anthropic/`, `google/`, `xai/`, `x-ai/`, `zai/`, `z-ai/`, `zhipu/`, `zhipuai/`, `moonshot/`, `moonshotai/`, `alibaba/`, `dashscope/`) to canonical model-family stems in `src/domain/normalize.ts` (`SEGMENT_TO_FAMILY_STEM`) so short queries such as `openai/6.3-astra`, `anthropic/opus-5.5-high`, `google/4-carbon`, `google/4-helium`, `xai/4.7`, `zai/5.4`, `moonshot/k3.1-pro`, and `alibaba/4-max` resolve deterministically, added an explicit linear-time local-runtime URI and colon-tag guard (`ollama/`, `lmstudio/`, `vllm/`, `llamacpp/`, `localai/`, and `:<size|quant|latest>` tags such as `qwen2.5-coder:1.5b` and `nomic-embed-text:latest` returning `match_strategy: "none"` with `candidates: []`), and added a parameterized equivalence test matrix and adversarial linear-time tests in `tests/normalize.test.ts`.
+
+### Fixed
+- **OpenAI `h4` Dated Changelog Headings (`T3`):** Widened `DATED_HEADING_PREFIX_REGEX` in `src/registry/providers.ts` from `#{2,3}` to `#{2,4}` with `setsSectionYear` propagation across `h3` month/year sections and heading stripping in `stripMarkdownNoise()` so OpenAI `#### <Mon> <Day>` entries (`gpt-6.2-cyber` on `2026-12-21`) inherit the section year without leaking `#### ` prefixes into titles, and refreshed flagship model examples in `README.md`.
+
+### Changed
+- **Dependency Upgrades, December 25 Seed Sync & 12-Surface `0.4.5` Parity (`T1`, `T4`-`T6`):** Upgraded `@modelcontextprotocol/sdk` (`^1.32.3`) and `typescript` (`^7.1.2`), rebuilt `data/seed.json` (`586` models: `285` active, `134` deprecated, `167` retired; `263` events) ingesting `claude-opus-5-6`, `claude-sonnet-5-6`, `gpt-6.3-astra-law`, and `gpt-6.2-cyber` while keeping `gpt-6.3-astra` pinned #1 for OpenAI, updated Claude top-3 ranking assertions (`tests/rank.test.ts`) and Claude 5.6 replacement expectations (`tests/cold-start.test.ts`), codified `v0.4.5` integrity invariants and heading title guards in `scripts/build-seed.mjs`, and synchronized all `12` package surfaces to `0.4.5`.
+
 ## [0.4.4] - 2026-12-20
 
 ### Added

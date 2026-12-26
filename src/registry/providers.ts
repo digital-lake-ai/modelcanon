@@ -328,7 +328,7 @@ export function splitTopLevelBulletItems(rawBlock: string): string[] {
   return items;
 }
 
-const DATED_HEADING_PREFIX_REGEX = /^(#{2,3})\s+/;
+const DATED_HEADING_PREFIX_REGEX = /^(#{2,4})\s+/;
 
 function stripTrailingHeadingAnchors(raw: string): string {
   let text = raw.trimEnd();
@@ -372,16 +372,17 @@ function stripBraceTagBlocks(
 function parseDatedHeadingLine(
   line: string,
   sectionYear: string | null,
-): { date: string; isMajorHeading: boolean } | null {
+): { date: string; setsSectionYear: boolean } | null {
   const trimmed = line.trim();
   const prefixMatch = DATED_HEADING_PREFIX_REGEX.exec(trimmed);
   if (!prefixMatch) return null;
   const isMajorHeading = prefixMatch[1] === "##";
   const headingText = stripTrailingHeadingAnchors(trimmed.slice(prefixMatch[0].length));
+  const hasExplicitYear = /\b20\d{2}\b/.test(headingText);
   const date = isMajorHeading
     ? parseFlexibleDate(headingText)
     : parseFlexibleDate(headingText, sectionYear ?? undefined);
-  return date ? { date, isMajorHeading } : null;
+  return date ? { date, setsSectionYear: isMajorHeading || hasExplicitYear } : null;
 }
 
 export function extractEditorialDeprecationDates(
@@ -417,7 +418,7 @@ export function extractEditorialDeprecationDates(
     if (parsedHeading) {
       scanSection();
       currentDate = parsedHeading.date;
-      if (parsedHeading.isMajorHeading || !sectionYear) {
+      if (parsedHeading.setsSectionYear || !sectionYear) {
         sectionYear = parsedHeading.date.slice(0, 4);
       }
       buffer = [];
@@ -552,7 +553,7 @@ export function extractDatedChangelogEvents(
     if (parsedHeading) {
       flushSection();
       currentDate = parsedHeading.date;
-      if (parsedHeading.isMajorHeading || !sectionYear) {
+      if (parsedHeading.setsSectionYear || !sectionYear) {
         sectionYear = parsedHeading.date.slice(0, 4);
       }
       buffer = [];
@@ -725,6 +726,7 @@ export function stripMarkdownNoise(text: string): string {
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^\s*#{1,6}\s+/gm, "")
     .replace(/^\s*[-*]\s+/gm, "");
   const noLinks = stripBraceTagBlocks(withoutLinks, "{%", "%}", " ").replace(/\{#[^}{\s]+\}/g, " ");
   return stripHtmlToText(noLinks, false).replace(/\s+/g, " ").trim();

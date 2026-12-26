@@ -147,9 +147,9 @@ describe("Generational and base-model listing ranker", () => {
       (m) => m.canonical_id,
     );
     expect(claudeTop.slice(0, 3)).toEqual([
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
       "claude-opus-5-5",
-      "claude-sonnet-5-5",
-      "claude-haiku-5-5",
     ]);
 
     const deepseekTop = listActiveModels(seed, { provider: "deepseek", limit: 5 }, now).models.map(

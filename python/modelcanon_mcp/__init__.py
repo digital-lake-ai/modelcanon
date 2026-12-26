@@ -7,7 +7,7 @@ import subprocess
 import sys
 from typing import Sequence
 
-__version__ = "0.4.4"
+__version__ = "0.4.5"
 NPM_PACKAGE = f"@digital-lake/modelcanon@{__version__}"
 
 

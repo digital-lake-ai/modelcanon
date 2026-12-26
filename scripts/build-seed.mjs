@@ -222,7 +222,7 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       );
     }
 
-    if (evt.title.startsWith("### ")) {
+    if (/^#{1,6}\s+/.test(evt.title)) {
       throw invariantError(
         "DRIFT",
         `unparsed markdown subheading leaked into event title: '${evt.title}'.`,
@@ -639,6 +639,98 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
       "PINNED",
       `auditModelId('Orchestrator') expected ambiguous ['gemini-4-carbon','gemini-4-neon'], got ${JSON.stringify({ canonical_id: bareOrchRes.canonical_id, match_strategy: bareOrchRes.match_strategy, provider: bareOrchRes.provider, candidates: bareOrchRes.candidates })}.`,
     );
+  }
+
+  // Invariant 12 (v0.4.5 Claude 5.6 / OpenAI Dec 21 h4 changelog / vendor-prefix & local-runtime parity)
+  for (const requiredClaudeId of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+    const rec = snapshot.models.find(
+      (m) => m.provider === "claude" && m.canonical_id === requiredClaudeId,
+    );
+    if (
+      rec?.status !== "active" ||
+      rec.context_window !== 1_000_000 ||
+      /deprecat/i.test(rec.official_url)
+    ) {
+      throw invariantError(
+        "PINNED",
+        `claude:${requiredClaudeId} must be active with 1000000 context_window and non-deprecation official_url, got ${JSON.stringify(rec ? { status: rec.status, context_window: rec.context_window, official_url: rec.official_url } : null)}.`,
+      );
+    }
+  }
+  const claudeTopThree = listActiveModels(
+    snapshot,
+    { provider: "claude", limit: 3 },
+    snapNow,
+  ).models.map((m) => m.canonical_id);
+  const expectedClaudeTopThree = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5"];
+  if (JSON.stringify(claudeTopThree) !== JSON.stringify(expectedClaudeTopThree)) {
+    throw invariantError(
+      "PINNED",
+      `expected top 3 Claude models ${JSON.stringify(expectedClaudeTopThree)}, got ${JSON.stringify(claudeTopThree)}.`,
+    );
+  }
+  for (const requiredOpenAiId of ["gpt-6.3-astra-law", "gpt-6.2-cyber"]) {
+    const rec = snapshot.models.find(
+      (m) => m.provider === "openai" && m.canonical_id === requiredOpenAiId,
+    );
+    if (rec?.status !== "active") {
+      throw invariantError(
+        "PINNED",
+        `openai:${requiredOpenAiId} must be active, got '${rec?.status ?? "missing"}'.`,
+      );
+    }
+  }
+  const openAiH4CyberEvt = snapshot.events.find(
+    (e) =>
+      e.provider === "openai" &&
+      e.published_at === "2026-12-21" &&
+      e.models_affected.includes("gpt-6.2-cyber"),
+  );
+  if (!openAiH4CyberEvt || /^#{1,6}\s+/.test(openAiH4CyberEvt.title)) {
+    throw invariantError(
+      "PINNED",
+      "missing clean 2026-12-21 OpenAI h4 changelog event for gpt-6.2-cyber.",
+    );
+  }
+  for (const [query, expectedCanon, expectedStrategy] of [
+    ["openai/6.3-astra", "gpt-6.3-astra", "normalized"],
+    ["anthropic/opus-5.6-high", "claude-opus-5-6", "normalized"],
+    ["anthropic/opus-5.5-high", "claude-opus-5-5", "normalized"],
+    ["google/4-carbon", "gemini-4-carbon", "normalized"],
+    ["google/4-helium", "gemini-helium", "normalized"],
+    ["xai/4.7", "grok-4.7", "normalized"],
+    ["zai/5.4", "glm-5.4", "normalized"],
+    ["moonshot/k3.1-pro", "kimi-k3.1-pro", "normalized"],
+    ["alibaba/4-max", "qwen4-max", "normalized"],
+    ["dashscope/4-max", "qwen4-max", "normalized"],
+  ]) {
+    const res = auditModelId(snapshot, query, snapNow);
+    if (res.canonical_id !== expectedCanon || res.match_strategy !== expectedStrategy) {
+      throw invariantError(
+        "PINNED",
+        `auditModelId('${query}') expected (${expectedCanon}, ${expectedStrategy}), got (${res.canonical_id}, ${res.match_strategy}).`,
+      );
+    }
+  }
+  for (const localQuery of [
+    "ollama/qwen2.5-coder:1.5b",
+    "ollama/deepseek-r1",
+    "lmstudio/gemma-4-31b-it",
+    "qwen2.5-coder:1.5b",
+    "nomic-embed-text:latest",
+  ]) {
+    const localRes = auditModelId(snapshot, localQuery, snapNow);
+    if (
+      localRes.canonical_id !== null ||
+      localRes.match_strategy !== "none" ||
+      localRes.provider !== null ||
+      localRes.candidates.length !== 0
+    ) {
+      throw invariantError(
+        "PINNED",
+        `auditModelId('${localQuery}') expected local-runtime none exclusion with empty candidates, got ${JSON.stringify({ canonical_id: localRes.canonical_id, match_strategy: localRes.match_strategy, provider: localRes.provider, candidates: localRes.candidates })}.`,
+      );
+    }
   }
 
   return {
