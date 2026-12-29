@@ -1,9 +1,9 @@
 ---
 name: lnx-guide
-description: "Detects the live repository state and recommends which workflow (1-4), model, and command to run."
+description: "Detects the live repository state and recommends which workflow (1-4), model, and command to run in T3 Code."
 ---
 
-# Interactive Guide — LogNexus
+# Interactive Guide — LogNexus for T3 Code
 
 When the user invokes `$lnx-guide` (or `/lnx-guide`), run in read-only mode:
 
