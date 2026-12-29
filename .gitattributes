@@ -1,3 +1,2 @@
 * text=auto eol=lf
-.lognexus/bridge/cli.cjs linguist-vendored
-.lognexus/bridge/* linguist-vendored
+.lognexus/bridge/cli.cjs linguist-vendored linguist-generated

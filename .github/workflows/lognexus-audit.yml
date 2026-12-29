@@ -14,6 +14,28 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository at target commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install project dependencies and run tests
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          elif [ -f package.json ]; then
+            npm install --no-audit --no-fund
+          fi
+          if [ -f package.json ]; then npm test; fi
+
   audit-v2:
     runs-on: ubuntu-latest
     steps:
@@ -28,7 +50,7 @@ jobs:
           git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main" "+refs/notes/lognexus*:refs/notes/lognexus*" || git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 

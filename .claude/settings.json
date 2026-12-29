@@ -23,15 +23,9 @@
       "Read(/.lognexus/terms-consent.json)",
       "Read(/.lognexus/**/*.jsonl)",
       "Bash(git commit*)",
-      "Bash(git push*)",
       "Bash(git reset*)",
-      "Bash(git checkout*)",
       "Bash(git rebase*)",
-      "Bash(git stash*)",
-      "Bash(node .lognexus/bridge/cli.cjs commit*)",
-      "Bash(node ./.lognexus/bridge/cli.cjs commit*)",
-      "Bash(node dist/cli.cjs commit*)",
-      "Bash(lognexus commit*)"
+      "Bash(git stash*)"
     ]
   }
 }
