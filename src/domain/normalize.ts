@@ -123,6 +123,35 @@ const BILLING_PLAN_LABELS = new Set([
   "gemini-advanced",
 ]);
 
+const SYNTHETIC_PLACEHOLDER_LABELS = new Set(["<synthetic>"]);
+
+const BEDROCK_ARN_PREFIXES = [
+  "arn:aws:bedrock:",
+  "arn:aws-us-gov:bedrock:",
+  "arn:aws-cn:bedrock:",
+] as const;
+
+const BEDROCK_ARN_RESOURCE_MARKERS = [
+  ":foundation-model/",
+  ":inference-profile/",
+  "/foundation-model/",
+  "/inference-profile/",
+] as const;
+
+const BEDROCK_GEO_PREFIXES = new Set([
+  "us",
+  "eu",
+  "apac",
+  "ap",
+  "jp",
+  "au",
+  "ca",
+  "us-gov",
+  "global",
+]);
+
+const VERTEX_PREFIXES = ["vertex/", "vertexai/", "vertex_ai/"] as const;
+
 const CLAUDE_TIER_FIRST_DOT_REGEX = /^claude-([a-z]+)-(\d+)\.(\d+)(?=-|$)/;
 const CLAUDE_GEN3_FIRST_DOT_REGEX = /^claude-(3)\.(\d+)-([a-z]+)(?=-|$)/;
 const CLAUDE_BARE_GEN_REGEX = /^claude-(\d+)(?:[.-](\d+))?$/;
@@ -208,7 +237,7 @@ function isColonTagSuffix(tagRaw: string): boolean {
   return false;
 }
 
-function isLocalRuntimeOrColonTag(withoutTagLower: string): boolean {
+function hasLocalRuntimePrefix(withoutTagLower: string): boolean {
   const slashParts = withoutTagLower.split("/");
   if (slashParts.length >= 2) {
     for (let i = 0; i < slashParts.length - 1; i += 1) {
@@ -216,6 +245,22 @@ function isLocalRuntimeOrColonTag(withoutTagLower: string): boolean {
         return true;
       }
     }
+  }
+
+  const firstColon = withoutTagLower.indexOf(":");
+  if (firstColon > 0) {
+    const firstPrefix = withoutTagLower.slice(0, firstColon).trim();
+    if (LOCAL_RUNTIME_NAMES.has(firstPrefix)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isLocalRuntimeOrColonTag(withoutTagLower: string): boolean {
+  if (hasLocalRuntimePrefix(withoutTagLower)) {
+    return true;
   }
 
   const colonIdx = withoutTagLower.lastIndexOf(":");
@@ -230,6 +275,218 @@ function isLocalRuntimeOrColonTag(withoutTagLower: string): boolean {
   }
 
   return false;
+}
+
+function isAllAsciiDigits(value: string): boolean {
+  if (value.length === 0) return false;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
+
+function isBedrockContextWindowToken(token: string): boolean {
+  if (token === "mm") return true;
+  if (token.length >= 2 && (token.endsWith("k") || token.endsWith("m"))) {
+    return isAllAsciiDigits(token.slice(0, -1));
+  }
+  return false;
+}
+
+function stripBedrockVersionSuffix(modelPart: string): string | null {
+  if (!modelPart.includes(":")) {
+    return modelPart;
+  }
+
+  const lastColon = modelPart.lastIndexOf(":");
+  if (lastColon <= 0) return null;
+  const lastSeg = modelPart.slice(lastColon + 1);
+
+  let versionColon = lastColon;
+  if (isBedrockContextWindowToken(lastSeg)) {
+    const prevColon = modelPart.lastIndexOf(":", lastColon - 1);
+    if (prevColon <= 0) return null;
+    const midSeg = modelPart.slice(prevColon + 1, lastColon);
+    if (!isAllAsciiDigits(midSeg)) return null;
+    versionColon = prevColon;
+  } else if (!isAllAsciiDigits(lastSeg)) {
+    return null;
+  }
+
+  if (modelPart.indexOf(":") !== versionColon) return null;
+
+  let digitStart = versionColon;
+  while (digitStart > 0) {
+    const code = modelPart.charCodeAt(digitStart - 1);
+    if (code < 48 || code > 57) break;
+    digitStart -= 1;
+  }
+  if (digitStart === versionColon || digitStart < 2) return null;
+  if (modelPart.charCodeAt(digitStart - 1) !== 118) return null;
+  if (modelPart.charCodeAt(digitStart - 2) !== 45) return null;
+
+  const end = digitStart - 2;
+  return end > 0 ? modelPart.slice(0, end) : null;
+}
+
+function unwrapBedrockModelId(withoutTagLower: string): string | null {
+  const hasBedrockSlash = withoutTagLower.startsWith("bedrock/");
+  let candidate = hasBedrockSlash ? withoutTagLower.slice("bedrock/".length) : withoutTagLower;
+
+  let fromArn = false;
+  if (candidate.startsWith("arn:")) {
+    if (!BEDROCK_ARN_PREFIXES.some((prefix) => candidate.startsWith(prefix))) {
+      return null;
+    }
+    let bestIdx = -1;
+    let bestMarkerLen = 0;
+    for (const marker of BEDROCK_ARN_RESOURCE_MARKERS) {
+      const idx = candidate.indexOf(marker);
+      if (idx >= 0 && (bestIdx === -1 || idx < bestIdx)) {
+        bestIdx = idx;
+        bestMarkerLen = marker.length;
+      }
+    }
+    if (bestIdx === -1) return null;
+    candidate = candidate.slice(bestIdx + bestMarkerLen);
+    fromArn = true;
+  }
+
+  if (!candidate || candidate.includes("/") || /\s/.test(candidate)) {
+    return null;
+  }
+
+  const firstDot = candidate.indexOf(".");
+  if (firstDot <= 0) return null;
+
+  const firstSeg = candidate.slice(0, firstDot);
+  const afterFirst = candidate.slice(firstDot + 1);
+  let vendor: string;
+  let modelPart: string;
+
+  if (BEDROCK_GEO_PREFIXES.has(firstSeg)) {
+    const secondDot = afterFirst.indexOf(".");
+    if (secondDot <= 0) return null;
+    vendor = afterFirst.slice(0, secondDot);
+    modelPart = afterFirst.slice(secondDot + 1);
+  } else {
+    vendor = firstSeg;
+    modelPart = afterFirst;
+  }
+
+  if (!(`${vendor}/` in VENDOR_PREFIX_TO_PROVIDER) || !modelPart) {
+    return null;
+  }
+
+  const stripped = stripBedrockVersionSuffix(modelPart);
+  if (!stripped) return null;
+
+  const hasBedrockSuffix = stripped !== modelPart;
+  const hasGeoPrefix = vendor !== firstSeg;
+  if (!fromArn && !hasBedrockSlash && !hasGeoPrefix && !hasBedrockSuffix) {
+    return null;
+  }
+
+  return `${vendor}/${stripped}`;
+}
+
+function stripVertexVersionSuffix(modelWithVer: string): string | null {
+  const atIdx = modelWithVer.indexOf("@");
+  if (atIdx <= 0) return null;
+  if (modelWithVer.indexOf("@", atIdx + 1) !== -1) return null;
+
+  const base = modelWithVer.slice(0, atIdx);
+  const suffix = modelWithVer.slice(atIdx + 1);
+  if (!base || /\s/.test(base) || /\s/.test(suffix)) return null;
+  if (suffix === "default") return base;
+  if (suffix.length === 8 && isAllAsciiDigits(suffix)) {
+    return `${base}-${suffix}`;
+  }
+  return null;
+}
+
+function isValidVertexPathPrefix(prefix: string): boolean {
+  if (!prefix) return true;
+  const parts = prefix.split("/");
+  if (parts.length === 2) {
+    return parts[0] === "locations" && parts[1].length > 0 && !/\s/.test(parts[1]);
+  }
+  if (parts.length === 4) {
+    return (
+      parts[0] === "projects" &&
+      parts[1].length > 0 &&
+      !/\s/.test(parts[1]) &&
+      parts[2] === "locations" &&
+      parts[3].length > 0 &&
+      !/\s/.test(parts[3])
+    );
+  }
+  return false;
+}
+
+function unwrapVertexModelId(withoutTagLower: string): string | null {
+  let candidate = withoutTagLower;
+  let hadVertexPrefix = false;
+  for (const prefix of VERTEX_PREFIXES) {
+    if (candidate.startsWith(prefix)) {
+      candidate = candidate.slice(prefix.length);
+      hadVertexPrefix = true;
+      break;
+    }
+  }
+
+  const pubMarkerIdx = candidate.startsWith("publishers/") ? 0 : candidate.indexOf("/publishers/");
+  if (pubMarkerIdx !== -1) {
+    const pathPrefix = pubMarkerIdx === 0 ? "" : candidate.slice(0, pubMarkerIdx);
+    if (!isValidVertexPathPrefix(pathPrefix)) return null;
+
+    const afterPublishers = candidate.slice(
+      pubMarkerIdx === 0 ? "publishers/".length : pubMarkerIdx + "/publishers/".length,
+    );
+    const pubSlash = afterPublishers.indexOf("/");
+    if (pubSlash <= 0) return null;
+    const publisher = afterPublishers.slice(0, pubSlash);
+    const rest = afterPublishers.slice(pubSlash + 1);
+    if (!rest.startsWith("models/")) return null;
+    const modelWithVer = rest.slice("models/".length);
+    if (!modelWithVer || modelWithVer.includes("/") || /\s/.test(modelWithVer)) {
+      return null;
+    }
+    if (!(`${publisher}/` in VENDOR_PREFIX_TO_PROVIDER)) return null;
+
+    if (modelWithVer.includes("@")) {
+      const stripped = stripVertexVersionSuffix(modelWithVer);
+      return stripped ? `${publisher}/${stripped}` : null;
+    }
+    return `${publisher}/${modelWithVer}`;
+  }
+
+  if (candidate.includes("@")) {
+    if (candidate.includes("/")) {
+      const slashIdx = candidate.indexOf("/");
+      if (candidate.indexOf("/", slashIdx + 1) !== -1) return null;
+      const prefixWithSlash = candidate.slice(0, slashIdx + 1);
+      if (!(prefixWithSlash in VENDOR_PREFIX_TO_PROVIDER)) return null;
+      const rest = candidate.slice(slashIdx + 1);
+      const stripped = stripVertexVersionSuffix(rest);
+      return stripped ? `${prefixWithSlash}${stripped}` : null;
+    }
+    return stripVertexVersionSuffix(candidate);
+  }
+
+  if (hadVertexPrefix && candidate && !candidate.includes("/") && !/\s/.test(candidate)) {
+    const familyProvider = inferFamilyPrefixProvider(candidate);
+    if (familyProvider && familyProvider !== "gemini") {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+function unwrapCloudRoutedModelId(withoutTagLower: string): string | null {
+  return unwrapBedrockModelId(withoutTagLower) ?? unwrapVertexModelId(withoutTagLower);
 }
 
 export function stripVendorPrefix(rawId: string): string {
@@ -873,25 +1130,40 @@ function resolveModelMatchInternal(
     }
   }
 
-  // (C) stripTrailingClientTag + Bare Harness / Billing Plan / Local Runtime Guards + G2 Display Space Collapse
+  // (C) stripTrailingClientTag + Bare Harness / Billing Plan / Synthetic / Local Runtime Guards + Cloud Unwrap + G2 Display Space Collapse
   const withoutTag = stripTrailingClientTag(trimmed);
   const withoutTagSingleSpaced = allowDisplay ? withoutTag.replace(/\s+/g, " ") : withoutTag;
   if (
     BARE_HARNESS_NAMES.has(withoutTagSingleSpaced) ||
     BILLING_PLAN_LABELS.has(withoutTagSingleSpaced) ||
-    isLocalRuntimeOrColonTag(withoutTag)
+    SYNTHETIC_PLACEHOLDER_LABELS.has(withoutTagSingleSpaced) ||
+    hasLocalRuntimePrefix(withoutTag)
   ) {
     return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
   }
 
-  if (withoutTag !== trimmed) {
-    const fromWithoutTag = findDirectOrAliasMatch(withoutTag, models, false, recordAmbiguity);
+  const cloudUnwrapped = unwrapCloudRoutedModelId(withoutTag);
+  if (cloudUnwrapped && isLocalRuntimeOrColonTag(cloudUnwrapped)) {
+    return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
+  }
+  if (!cloudUnwrapped && isLocalRuntimeOrColonTag(withoutTag)) {
+    return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
+  }
+
+  const effectiveWithoutTag = cloudUnwrapped ?? withoutTag;
+  if (effectiveWithoutTag !== trimmed) {
+    const fromWithoutTag = findDirectOrAliasMatch(
+      effectiveWithoutTag,
+      models,
+      false,
+      recordAmbiguity,
+    );
     if (fromWithoutTag) {
       return matchedResolution(fromWithoutTag.model, "normalized");
     }
   }
 
-  const normalized = normalizeHarnessNotation(trimmed, allowDisplay);
+  const normalized = normalizeHarnessNotation(cloudUnwrapped ?? trimmed, allowDisplay);
   if (BILLING_PLAN_LABELS.has(normalized)) {
     return { model: null, strategy: "none", candidates: [], ambiguousProvider: null };
   }
@@ -911,8 +1183,9 @@ function resolveModelMatchInternal(
     }
   }
 
+  const vendorHintSource = cloudUnwrapped ?? trimmed;
   const hintedProvider =
-    inferFamilyPrefixProvider(normalized) ?? inferVendorPrefixProvider(trimmed);
+    inferFamilyPrefixProvider(normalized) ?? inferVendorPrefixProvider(vendorHintSource);
   const scopedModels = hintedProvider
     ? models.filter((m) => (m.provider as string) === hintedProvider)
     : models;
@@ -930,12 +1203,12 @@ function resolveModelMatchInternal(
 
   // (E) Unified <vendor>/<codename> and <family>-<codename> short-alias resolution
   const slashSegments =
-    allowDisplay && /\s/.test(withoutTag)
-      ? withoutTag
+    allowDisplay && /\s/.test(effectiveWithoutTag)
+      ? effectiveWithoutTag
           .split("/")
           .map((part) => normalizeDisplaySegment(part))
           .filter(Boolean)
-      : withoutTag.split("/").filter(Boolean);
+      : effectiveWithoutTag.split("/").filter(Boolean);
   if (slashSegments.length === 2) {
     const targetProvider = SHORT_ALIAS_PROVIDER_MAP[slashSegments[0]];
     if (targetProvider) {
@@ -989,7 +1262,8 @@ function resolveModelMatchInternal(
     );
     for (const stem of prefixStems) {
       const stemPrefix = `${stem}-`;
-      const scopeProvider = inferFamilyPrefixProvider(stem) ?? inferVendorPrefixProvider(trimmed);
+      const scopeProvider =
+        inferFamilyPrefixProvider(stem) ?? inferVendorPrefixProvider(vendorHintSource);
       const pool = scopeProvider ? models.filter((m) => m.provider === scopeProvider) : models;
       const prefixMatches = pool.filter((candidate) => {
         if (candidate.canonical_id.toLowerCase().startsWith(stemPrefix)) {

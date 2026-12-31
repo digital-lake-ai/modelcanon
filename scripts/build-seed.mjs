@@ -733,6 +733,95 @@ function assertSnapshotIntegrity(snapshot, requiredProviders, listActiveModels, 
     }
   }
 
+  // Invariant 13 (v0.4.6 cloud-routed IDs, <synthetic> guard, Kimi EOL retirements, and Dec 31 seed parity)
+  const kimiTopOne = listActiveModels(snapshot, { provider: "kimi", limit: 1 }, snapNow).models[0]
+    ?.canonical_id;
+  if (kimiTopOne !== "kimi-k3.2-flash") {
+    throw invariantError(
+      "PINNED",
+      `expected top 'kimi' model 'kimi-k3.2-flash', got '${kimiTopOne ?? "missing"}'.`,
+    );
+  }
+  for (const activeDec31Id of [
+    ["kimi", "kimi-k3.2-flash"],
+    ["qwen", "qwen-image-3.5"],
+    ["qwen", "qwen-audio-4-asr"],
+    ["qwen", "qwen-audio-4-asr-streaming"],
+    ["qwen", "qwen-audio-4-tts"],
+    ["qwen", "qwen-audio-4-live"],
+  ]) {
+    const [prov, id] = activeDec31Id;
+    const rec = snapshot.models.find((m) => m.provider === prov && m.canonical_id === id);
+    if (rec?.status !== "active") {
+      throw invariantError(
+        "PINNED",
+        `${prov}:${id} must be active in Dec 31 seed, got '${rec?.status ?? "missing"}'.`,
+      );
+    }
+  }
+  for (const kimiEolId of ["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"]) {
+    const rec = snapshot.models.find((m) => m.provider === "kimi" && m.canonical_id === kimiEolId);
+    if (
+      rec?.status !== "retired" ||
+      rec.shutdown_date !== "2026-12-31" ||
+      rec.replacement_id !== "kimi-k3.1-pro"
+    ) {
+      throw invariantError(
+        "PINNED",
+        `kimi:${kimiEolId} must be retired on 2026-12-31 with replacement_id='kimi-k3.1-pro', got ${JSON.stringify(rec ? { status: rec.status, shutdown_date: rec.shutdown_date, replacement_id: rec.replacement_id } : null)}.`,
+      );
+    }
+    const evt = snapshot.events.find((e) => e.id === `evt_kimi_dep_${kimiEolId}_20261231`);
+    if (evt?.severity !== "critical") {
+      throw invariantError(
+        "PINNED",
+        `missing critical retirement event evt_kimi_dep_${kimiEolId}_20261231.`,
+      );
+    }
+  }
+  for (const [query, expectedCanon, expectedStrategy] of [
+    ["us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-6", "normalized"],
+    ["global.anthropic.claude-sonnet-5-6-v1:0", "claude-sonnet-5-6", "normalized"],
+    ["anthropic.claude-3-7-sonnet-20250219-v1:0", "claude-3-7-sonnet-20250219", "normalized"],
+    [
+      "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-6-v1:0",
+      "claude-opus-5-6",
+      "normalized",
+    ],
+    ["claude-opus-5-6@20261221", "claude-opus-5-6", "normalized"],
+    ["claude-sonnet-4-5@20250929", "claude-sonnet-4-5-20250929", "normalized"],
+    [
+      "projects/p/locations/us-east5/publishers/anthropic/models/claude-opus-5-6@20261221",
+      "claude-opus-5-6",
+      "normalized",
+    ],
+    ["openai/sol", "gpt-6.2-sol", "family_inferred"],
+    ["openai/terra", "gpt-6.1-terra", "family_inferred"],
+    ["claude/opus-5.6", "claude-opus-5-6", "normalized"],
+    ["gemini/helium", "gemini-helium", "normalized"],
+    ["qwen/qwen4-max", "qwen4-max", "normalized"],
+  ]) {
+    const res = auditModelId(snapshot, query, snapNow);
+    if (res.canonical_id !== expectedCanon || res.match_strategy !== expectedStrategy) {
+      throw invariantError(
+        "PINNED",
+        `auditModelId('${query}') expected (${expectedCanon}, ${expectedStrategy}), got (${res.canonical_id}, ${res.match_strategy}).`,
+      );
+    }
+  }
+  const syntheticRes = auditModelId(snapshot, "<synthetic>", snapNow);
+  if (
+    syntheticRes.canonical_id !== null ||
+    syntheticRes.match_strategy !== "none" ||
+    syntheticRes.provider !== null ||
+    syntheticRes.candidates.length !== 0
+  ) {
+    throw invariantError(
+      "PINNED",
+      `auditModelId('<synthetic>') expected none exclusion with empty candidates, got ${JSON.stringify({ canonical_id: syntheticRes.canonical_id, match_strategy: syntheticRes.match_strategy, provider: syntheticRes.provider, candidates: syntheticRes.candidates })}.`,
+    );
+  }
+
   return {
     totalModels: snapshot.models.length,
     activeCount,

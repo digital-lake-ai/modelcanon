@@ -504,4 +504,22 @@ describe("HTTP fetcher, atomic cache, and catalog enrichers", () => {
       ),
     ).toBe(false);
   });
+
+  it("parses final target ISO date in LiteLLM RSS arrow transitions and filters >30d backfills", () => {
+    const rssXml = [
+      "<rss><channel>",
+      "<item><title>Claude Opus 4.5 on Anthropic: Deprecation date: 2027-01-20 -&gt; 2026-05-07</title><description>claude-opus-4-5 updated</description><pubDate>Thu, 31 Dec 2026 01:00:00 GMT</pubDate></item>",
+      "<item><title>Claude Sonnet 4.5 on Anthropic: Deprecation date: 2027-01-20 → 2026-05-07</title><description>claude-sonnet-4-5 updated</description><pubDate>Thu, 31 Dec 2026 01:00:00 GMT</pubDate></item>",
+      "<item><title>Claude Haiku 4.5 on Anthropic: Deprecation date: 2026-05-07 -&gt; 2027-01-20 -&gt; 2026-04-01</title><description>claude-haiku-4-5 updated</description><pubDate>Thu, 31 Dec 2026 01:00:00 GMT</pubDate></item>",
+      "<item><title>GPT-4.1 on OpenAI: Deprecation date: 2026-05-07 -&gt; 2027-03-01</title><description>gpt-4.1 extended</description><pubDate>Thu, 31 Dec 2026 01:00:00 GMT</pubDate></item>",
+      "<item><title>Gemini 2.5 Pro on Google AI Studio: Deprecation date: 2027-01-20 -&gt; 2026-12-15</title><description>gemini-2.5-pro recent</description><pubDate>Thu, 31 Dec 2026 01:00:00 GMT</pubDate></item>",
+      "</channel></rss>",
+    ].join("");
+
+    const parsed = parseLiteLlmChangelogRss(rssXml, "2026-12-31T02:00:00Z");
+    expect(parsed.map((e) => [e.provider, e.models_affected[0], e.effective_date])).toEqual([
+      ["openai", "gpt-4.1", "2027-03-01"],
+      ["gemini", "gemini-2.5-pro", "2026-12-15"],
+    ]);
+  });
 });

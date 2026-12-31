@@ -860,4 +860,177 @@ describe("Agnostic model ID normalization, short-alias inference, and uniqueness
       expect(Date.now() - start).toBeLessThan(200);
     });
   });
+
+  describe("cloud-routed Bedrock and Vertex AI IDs, synthetic guards, and forward compatibility", () => {
+    const CLOUD_CATALOG: ModelRecord[] = [
+      makeModel("claude-opus-5-6", "claude"),
+      makeModel("claude-sonnet-5-6", "claude"),
+      makeModel("claude-opus-5-5", "claude"),
+      makeModel("claude-sonnet-4-5-20250929", "claude", {
+        aliases: ["claude-sonnet-4-5"],
+        status: "retired",
+      }),
+      makeModel("claude-3-7-sonnet-20250219", "claude", { status: "retired" }),
+      makeModel("claude-3-5-sonnet-20241022", "claude", { status: "retired" }),
+      makeModel("gemini-3.8-flash", "gemini"),
+      makeModel("gemini-helium", "gemini"),
+      makeModel("deepseek-r1", "deepseek"),
+      makeModel("gpt-6.4", "openai"),
+      makeModel("gpt-6.2-sol", "openai"),
+      makeModel("gpt-6.1-terra", "openai"),
+      makeModel("qwen4-max", "qwen"),
+    ];
+
+    it.each<[string, string, ProviderId]>([
+      // AWS Bedrock cross-region inference profiles, foundation models, and ARNs
+      ["us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-6", "claude"],
+      ["global.anthropic.claude-sonnet-5-6-v1:0", "claude-sonnet-5-6", "claude"],
+      ["eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-sonnet-4-5-20250929", "claude"],
+      ["apac.anthropic.claude-3-7-sonnet-20250219-v1:0", "claude-3-7-sonnet-20250219", "claude"],
+      ["anthropic.claude-3-7-sonnet-20250219-v1:0", "claude-3-7-sonnet-20250219", "claude"],
+      ["anthropic.claude-3-5-sonnet-20241022-v2:0:200k", "claude-3-5-sonnet-20241022", "claude"],
+      ["us-gov.anthropic.claude-3-5-sonnet-20241022-v2:0", "claude-3-5-sonnet-20241022", "claude"],
+      [
+        "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-6-v1:0",
+        "claude-opus-5-6",
+        "claude",
+      ],
+      [
+        "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-3-7-sonnet-20250219-v1:0",
+        "claude-3-7-sonnet-20250219",
+        "claude",
+      ],
+      [
+        "arn:aws:bedrock:us-east-1:123456789012/inference-profile/global.anthropic.claude-sonnet-5-6-v1:0",
+        "claude-sonnet-5-6",
+        "claude",
+      ],
+      [
+        "arn:aws-us-gov:bedrock:us-gov-west-1::foundation-model/anthropic.claude-3-5-sonnet-20241022-v2:0",
+        "claude-3-5-sonnet-20241022",
+        "claude",
+      ],
+      ["bedrock/us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-6", "claude"],
+      ["us.anthropic.claude-opus-5-6-v1:0 (cursor)", "claude-opus-5-6", "claude"],
+      ["us.deepseek.r1-v1:0", "deepseek-r1", "deepseek"],
+
+      // Google Vertex AI publisher paths and @YYYYMMDD / @default suffixes
+      ["claude-opus-5-6@20261221", "claude-opus-5-6", "claude"],
+      ["claude-opus-5-6@default", "claude-opus-5-6", "claude"],
+      ["claude-opus-5.6@20261221", "claude-opus-5-6", "claude"],
+      ["claude-sonnet-4-5@20250929", "claude-sonnet-4-5-20250929", "claude"],
+      ["vertex_ai/claude-opus-5-6@20261221", "claude-opus-5-6", "claude"],
+      ["vertex_ai/claude-opus-5-6", "claude-opus-5-6", "claude"],
+      ["vertex/gemini-3.8-flash@default", "gemini-3.8-flash", "gemini"],
+      ["anthropic/claude-opus-5-6@20261221", "claude-opus-5-6", "claude"],
+      [
+        "projects/my-project/locations/us-east5/publishers/anthropic/models/claude-opus-5-6@20261221",
+        "claude-opus-5-6",
+        "claude",
+      ],
+      [
+        "projects/my-project/locations/global/publishers/anthropic/models/claude-sonnet-5-6@default",
+        "claude-sonnet-5-6",
+        "claude",
+      ],
+      ["publishers/google/models/gemini-3.8-flash@default", "gemini-3.8-flash", "gemini"],
+      [
+        "vertex_ai/projects/p/locations/us-east5/publishers/anthropic/models/claude-opus-5-6@20261221",
+        "claude-opus-5-6",
+        "claude",
+      ],
+      ["Orchestrator (us.anthropic.claude-opus-5-6-v1:0)", "claude-opus-5-6", "claude"],
+      ["Orchestrator (claude-opus-5-6@20261221)", "claude-opus-5-6", "claude"],
+    ])(
+      "unwraps cloud-routed ID %s -> %s (%s, normalized)",
+      (query, expectedId, expectedProvider) => {
+        expect(resolveModelMatchWithStrategy(query, CLOUD_CATALOG, NOW)).toMatchObject({
+          model: { canonical_id: expectedId, provider: expectedProvider },
+          strategy: "normalized",
+          candidates: [],
+          ambiguousProvider: null,
+        });
+      },
+    );
+
+    it.each([
+      "<synthetic>",
+      " <SYNTHETIC> ",
+      "<synthetic> (claude-code)",
+      "Orchestrator (<synthetic>)",
+      "ollama/us.anthropic.claude-opus-5-6-v1:0",
+      "ollama/arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-6-v1:0",
+      "ollama/claude-opus-5-6@20261221",
+      "lmstudio/projects/p/locations/l/publishers/anthropic/models/claude-opus-5-6@20261221",
+      "vllm/us.anthropic.claude-sonnet-5-6-v1:0",
+      "us.anthropic.claude-opus-5-6-v1:latest",
+      "anthropic.claude-opus-5-6:q4_k_m",
+      "bedrock/qwen4-max:200k",
+      "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-6-v1:latest",
+      "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-6-v1:0:70b",
+      "claude-opus-5-6@latest",
+      "claude-opus-5-6@20261221:fp16",
+      "claude-opus-5-6@2026@1221",
+      "projects/p/locations/l/publishers/anthropic/models/claude-opus-5-6@latest",
+      "arn:aws:bedrock:us-east-1::foundation-model/ollama/deepseek-r1",
+    ])("guards synthetic, malformed cloud, and local-wrapped cloud ID %s as none", (query) => {
+      expect(resolveModelMatchWithStrategy(query, CLOUD_CATALOG, NOW)).toEqual({
+        model: null,
+        strategy: "none",
+        candidates: [],
+        ambiguousProvider: null,
+      });
+    });
+
+    it("supports synthetic forward-compat gpt-6.4 queries and short-stem parity", () => {
+      expect(resolveModelMatchWithStrategy("gpt-6.4", CLOUD_CATALOG, NOW)).toMatchObject({
+        model: { canonical_id: "gpt-6.4", provider: "openai" },
+        strategy: "exact",
+      });
+      expect(resolveModelMatchWithStrategy("openai/gpt-6.4", CLOUD_CATALOG, NOW)).toMatchObject({
+        model: { canonical_id: "gpt-6.4", provider: "openai" },
+        strategy: "normalized",
+      });
+      expect(resolveModelMatchWithStrategy("openai/6.4", CLOUD_CATALOG, NOW)).toMatchObject({
+        model: { canonical_id: "gpt-6.4", provider: "openai" },
+        strategy: "normalized",
+      });
+
+      const parityCases: Array<[string, string, ProviderId, "normalized" | "family_inferred"]> = [
+        ["openai/sol", "gpt-6.2-sol", "openai", "family_inferred"],
+        ["openai/terra", "gpt-6.1-terra", "openai", "family_inferred"],
+        ["claude/opus-5.6", "claude-opus-5-6", "claude", "normalized"],
+        ["gemini/helium", "gemini-helium", "gemini", "normalized"],
+        ["qwen/qwen4-max", "qwen4-max", "qwen", "normalized"],
+      ];
+      for (const [query, expectedId, expectedProvider, expectedStrategy] of parityCases) {
+        expect(resolveModelMatchWithStrategy(query, CLOUD_CATALOG, NOW)).toMatchObject({
+          model: { canonical_id: expectedId, provider: expectedProvider },
+          strategy: expectedStrategy,
+        });
+      }
+    });
+
+    it("handles 50k-char adversarial Bedrock and Vertex strings in linear time", () => {
+      const adversarialInputs = [
+        `arn:aws:bedrock:${":".repeat(50_000)}`,
+        `arn:aws:bedrock:${"a".repeat(50_000)}:foundation-model/anthropic.claude-opus-5-6-v1:latest`,
+        `${"us.".repeat(16_700)}anthropic.claude-opus-5-6-v1:0`,
+        `anthropic.claude-opus-5-6-${"v1".repeat(25_000)}:0`,
+        `claude-opus-5-6@${"2".repeat(50_000)}`,
+        `publishers/${"a/".repeat(25_000)}models/claude-opus-5-6@20261221`,
+        `projects/${"p".repeat(50_000)}/locations/us-east5/publishers/anthropic/models/claude-opus-5-6@bad`,
+      ];
+      const start = Date.now();
+      for (const input of adversarialInputs) {
+        expect(resolveModelMatchWithStrategy(input, CLOUD_CATALOG, NOW)).toEqual({
+          model: null,
+          strategy: "none",
+          candidates: [],
+          ambiguousProvider: null,
+        });
+      }
+      expect(Date.now() - start).toBeLessThan(200);
+    });
+  });
 });
