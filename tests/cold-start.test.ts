@@ -218,4 +218,79 @@ describe("Cold-start offline fallback via bundled data/seed.json", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps post-EOL models auditable as retired while excluding them from upcoming deprecations (v0.4.6)", async () => {
+    const isoNow = "2026-12-31T02:00:00Z";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(isoNow));
+
+    const server = createOfflineServer(isoNow);
+    const client = new Client({ name: "cold-start-v046-test", version: "0.1.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      for (const [modelId, expectedReplacement, expectedShutdown] of [
+        ["gemini-4-argon", "gemini-4-carbon", "2026-12-15"],
+        ["kimi-k2.6", "kimi-k3.1-pro", "2026-12-31"],
+        ["kimi-k2.7-code", "kimi-k3.1-pro", "2026-12-31"],
+      ] as const) {
+        const res = await client.callTool({
+          name: "audit_model_id",
+          arguments: { model_id: modelId },
+        });
+        const payload = res.structuredContent as Record<string, unknown>;
+        expect(payload.canonical_id).toBe(modelId);
+        expect(payload.status).toBe("retired");
+        expect(payload.shutdown_date).toBe(expectedShutdown);
+        expect(payload.replacement_id).toBe(expectedReplacement);
+        expect(payload.source_origin).toBe("bundled_seed");
+      }
+
+      const upcomingRes = await client.readResource({
+        uri: "modelcanon://deprecations/upcoming",
+      });
+      const upcomingList = JSON.parse(
+        String(
+          upcomingRes.contents[0] && "text" in upcomingRes.contents[0]
+            ? upcomingRes.contents[0].text
+            : "[]",
+        ),
+      ) as Array<{ canonical_id: string }>;
+      const upcomingIds = upcomingList.map((u) => u.canonical_id);
+      expect(upcomingIds).not.toContain("gemini-4-argon");
+      expect(upcomingIds).not.toContain("kimi-k2.6");
+      expect(upcomingIds).not.toContain("kimi-k2.7-code");
+
+      for (const [query, expectedCanonical] of [
+        ["us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-6"],
+        ["claude-opus-5-6@20261221", "claude-opus-5-6"],
+      ] as const) {
+        const res = await client.callTool({
+          name: "audit_model_id",
+          arguments: { model_id: query },
+        });
+        const payload = res.structuredContent as Record<string, unknown>;
+        expect(payload.canonical_id).toBe(expectedCanonical);
+        expect(payload.match_strategy).toBe("normalized");
+      }
+
+      const synthRes = await client.callTool({
+        name: "audit_model_id",
+        arguments: { model_id: "<synthetic>" },
+      });
+      const synthPayload = synthRes.structuredContent as {
+        canonical_id: string | null;
+        match_strategy: string;
+        candidates: string[];
+      };
+      expect(synthPayload.canonical_id).toBeNull();
+      expect(synthPayload.match_strategy).toBe("none");
+      expect(synthPayload.candidates).toEqual([]);
+    } finally {
+      await client.close();
+      await server.close();
+      vi.useRealTimers();
+    }
+  });
 });

@@ -160,7 +160,12 @@ describe("Generational and base-model listing ranker", () => {
     const kimiTop = listActiveModels(seed, { provider: "kimi", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
     );
-    expect(kimiTop).toEqual(["kimi-k3.1-pro", "kimi-k3", "kimi-k3.1-pro-highspeed"]);
+    expect(kimiTop).toEqual([
+      "kimi-k3.2-flash",
+      "kimi-k3.1-pro",
+      "kimi-k3",
+      "kimi-k3.1-pro-highspeed",
+    ]);
 
     const geminiTop = listActiveModels(seed, { provider: "gemini", limit: 5 }, now).models.map(
       (m) => m.canonical_id,
