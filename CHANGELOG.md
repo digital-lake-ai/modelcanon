@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.6] - 2026-12-31
+
+### Added
+- **Cloud-Routed Model ID Unwrapping & Synthetic Placeholder Guard (`T1`):** Added linear `O(n)` unwrapping in `src/domain/normalize.ts` for AWS Bedrock foundation-model IDs, cross-region inference profiles (`us.`, `global.`, `eu.`, `apac.`, etc.), provisioned context suffixes, `bedrock/` prefixes, and `arn:aws*:bedrock:.../(foundation-model|inference-profile)/...` ARNs, plus Google Vertex AI publisher paths (`projects/.../locations/.../publishers/.../models/...`), `vertex_ai/`/`vertexai/`/`vertex/` cross-provider routing, and `@YYYYMMDD`/`@default` suffixes (resolving to canonical IDs with `match_strategy: "normalized"`), without weakening `match_strategy: "none"` guards on local-runtime URIs (`ollama/`, `lmstudio/`, `vllm/`, `llamacpp/`, `localai/`) and local `:<size|quant|latest>` tags. Added an explicit `<synthetic>` session-log placeholder guard (`match_strategy: "none"`, `candidates: []`), synthetic `gpt-6.4` forward-compatibility tests, short-stem parity checks (`openai/sol`, `openai/terra`, `claude/opus-5.6`, `gemini/helium`, `qwen/qwen4-max`), and 50k-char linear-time adversarial tests in `tests/normalize.test.ts`.
+
+### Fixed
+- **Kimi Post-Shutdown Retirement & LiteLLM RSS Target-Date Arrow Parsing (`T2`):** Updated `parseKimiDocs()` in `src/providers/kimi.ts` to transition deprecated rows with `shutdownDate <= todayIso` (`kimi-k2.6`, `kimi-k2.7-code`, `kimi-k2.7-code-highspeed` on `2026-12-31`) to `status: "retired"` with `severity: "critical"` matching Gemini and OpenAI adapters. Updated `parseLiteLlmChangelogRss()` in `src/enrichers/litellm.ts` to extract the final target ISO date across `->` / `→` arrow transitions so `> 30d` retrospective backfills (such as `Deprecation date: 2027-01-20 -> 2026-05-07`) are filtered cleanly.
+
+### Changed
+- **December 31 Seed Sync, Post-EOL Resource Assertions & 12-Surface `0.4.6` Parity (`T3`-`T6`):** Rebuilt `data/seed.json` (`590` models: `289` active, `130` deprecated, `171` retired; `263` events) ingesting `kimi-k3.2-flash`, `qwen-image-3.5`, and `qwen-audio-4-{asr,asr-streaming,tts,live}` alongside `2026-12-31` Kimi retirements, updated Kimi top-model assertions in `tests/rank.test.ts` (`kimi-k3.2-flash` #1), added offline assertions in `tests/cold-start.test.ts` verifying post-EOL models (`gemini-4-argon`, `kimi-k2.6`, `kimi-k2.7-code`) remain auditable as `retired` while excluded from `modelcanon://deprecations/upcoming`, codified `v0.4.6` Invariant 13 in `scripts/build-seed.mjs`, documented cloud-routed ID normalization in `README.md`, and synchronized all `12` package surfaces and `tests/packaging.test.ts` to `0.4.6` with `src/schema/models.ts` and `src/mcp/tools.ts` frozen.
+
 ## [0.4.5] - 2026-12-25
 
 ### Added
