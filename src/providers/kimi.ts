@@ -72,11 +72,13 @@ export function parseKimiDocs(
         const replacementId = shutdownDate ? "kimi-k3.1-pro" : null;
 
         for (const id of ids) {
+          const isRetired =
+            isDeprecatedSection && shutdownDate !== null && shutdownDate <= todayIso;
           byId.set(id, {
             canonical_id: id,
             provider: "kimi",
             authority: "explicit",
-            status: isDeprecatedSection ? "deprecated" : "active",
+            status: isRetired ? "retired" : isDeprecatedSection ? "deprecated" : "active",
             deprecation_date: null,
             shutdown_date: shutdownDate,
             replacement_id: replacementId,
@@ -94,10 +96,12 @@ export function parseKimiDocs(
               slug: `kimi-${id}-deprecation-${shutdownDate}`,
               provider: "kimi",
               category: "deprecation",
-              severity: "warning",
+              severity: isRetired ? "critical" : "warning",
               confidence: "high",
               models_affected: [id],
-              title: `${id} deprecation expected in late December ${decMatch?.[1] ?? ""}`.trim(),
+              title: isRetired
+                ? `${id} retired on ${shutdownDate}`
+                : `${id} deprecation expected in late December ${decMatch?.[1] ?? ""}`.trim(),
               agent_summary: `${id}: ${cleanDesc}`.slice(0, 220),
               evidence_quote: `| ${id} | ${cleanDesc} |`.slice(0, 200),
               source_url: KIMI_MODELS_MD_URL,

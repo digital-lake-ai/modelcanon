@@ -1091,4 +1091,40 @@ describe("Provider registry and 5 official adapters", () => {
     const h4Editorial = extractEditorialDeprecationDates(h4Changelog, "2026-12-25");
     expect(h4Editorial.get("gpt-4o")).toBe("2025-11-24");
   });
+
+  it("transitions Kimi deprecated rows to retired with critical severity on or after shutdownDate", () => {
+    const modelsMd = [
+      "## Deprecated Models",
+      "| Model Name | Description |",
+      "| - | - |",
+      "| `kimi-k2.6` | Deprecation expected in late December 2026 |",
+      "| `kimi-k2.7-code` | Deprecation expected in late December 2026 |",
+      "| `kimi-k2.7-code-highspeed` | Deprecation expected in late December 2026 |",
+    ].join("\n");
+
+    const before = parseKimiDocs("", "October 31, 2026 notice.", "2026-12-30T23:59:59Z", modelsMd);
+    for (const id of ["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"]) {
+      expect(before.models.find((m) => m.canonical_id === id)).toMatchObject({
+        status: "deprecated",
+        shutdown_date: "2026-12-31",
+        replacement_id: "kimi-k3.1-pro",
+      });
+      expect(before.events.find((e) => e.models_affected.includes(id))).toMatchObject({
+        severity: "warning",
+      });
+    }
+
+    const onEol = parseKimiDocs("", "October 31, 2026 notice.", "2026-12-31T00:00:00Z", modelsMd);
+    for (const id of ["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"]) {
+      expect(onEol.models.find((m) => m.canonical_id === id)).toMatchObject({
+        status: "retired",
+        shutdown_date: "2026-12-31",
+        replacement_id: "kimi-k3.1-pro",
+      });
+      expect(onEol.events.find((e) => e.models_affected.includes(id))).toMatchObject({
+        severity: "critical",
+        title: `${id} retired on 2026-12-31`,
+      });
+    }
+  });
 });

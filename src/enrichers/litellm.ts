@@ -188,7 +188,7 @@ export function parseLiteLlmChangelogRss(
     if (/\b(?:deprecat\w*|retir\w*|sunset\w*|shutdown|shut\s+down)\b/i.test(targetText)) {
       category = "deprecation";
       severity = "warning";
-      effectiveDate = /\b(20\d{2}-\d{2}-\d{2})\b/.exec(body)?.[1];
+      effectiveDate = extractTargetIsoDate(body);
     } else if (/\b(?:cost\w*|pric(?:e\w*|ing))\b/i.test(targetText)) {
       category = "pricing";
       severity = "info";
@@ -371,6 +371,14 @@ function extractModelTokens(text: string): string[] {
       [...exactLower, ...caseInsensitive.map((m) => m.toLowerCase())].filter(isValidCatalogModelId),
     ),
   ].slice(0, 12);
+}
+
+function extractTargetIsoDate(text: string): string | undefined {
+  const arrowParts = text.split(/(?:->|→)/);
+  if (arrowParts.length >= 2) {
+    return /\b(20\d{2}-\d{2}-\d{2})\b/.exec(arrowParts[arrowParts.length - 1])?.[1];
+  }
+  return /\b(20\d{2}-\d{2}-\d{2})\b/.exec(text)?.[1];
 }
 
 function toIsoDate(raw: string): string | null {
